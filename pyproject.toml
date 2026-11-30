@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A local, model-agnostic memory store for AI conversations."
 readme = "README.md"
 requires-python = ">=3.10"
+license = { file = "LICENSE" }
 
 [tool.setuptools.package-data]
 living_library = ["store.html"]

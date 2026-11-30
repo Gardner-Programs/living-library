@@ -286,3 +286,6 @@ examples/                  sample conversations to try
 docs/DESIGN.md             architecture and roadmap
 docs/demo.sh               scripted CLI demo (records the GIF)
 ```
+
+## License
+MIT - free for anyone to use, copy, modify and share, with no warranty or liability. See [LICENSE](LICENSE).
