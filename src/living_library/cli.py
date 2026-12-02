@@ -13,6 +13,7 @@ Usage:
     python -m living_library.cli resummarize [--empty|--all] [--yes]
     python -m living_library.cli import claude-code <folder|session.jsonl>
     python -m living_library.cli rechunk [--missing|--all] [--yes]
+    python -m living_library.cli eval [queries.json] [--k 5] [--verbose]
 """
 
 import argparse
@@ -29,7 +30,7 @@ from living_library.adapters import (
 )
 from living_library.ingest import save_conversation, save_session
 from living_library.search import search
-from living_library.settings import env
+from living_library.settings import REPO_ROOT, env
 
 
 def cmd_init(args):
@@ -274,6 +275,22 @@ def cmd_rechunk(args):
     print(f"Rechunked {result['count']} conversations into {result['sections']} sections")
 
 
+def cmd_eval(args):
+    """Report search recall@k over a query file (default eval/queries.local.json)."""
+    from living_library.evaluate import evaluate, load_queries
+
+    report = evaluate(db.connect(), load_queries(args.file), k=args.k)
+    for result in report["results"]:
+        if args.verbose or result["rank"] is None:
+            mark = f"rank {result['rank']}" if result["rank"] else "MISS"
+            print(f"{mark:>8}  {result['query']}  (want {result['expected']}, got {result['top']})")
+    print(
+        f"recall@{report['k']}: {report['recall']:.2f} "
+        f"({round(report['recall'] * report['total'])}/{report['total']}), "
+        f"MRR: {report['mrr']:.2f}"
+    )
+
+
 def cmd_show(args):
     """Print a full conversation by id, or exit nonzero if it does not exist."""
     conn = db.connect()
@@ -361,6 +378,12 @@ def main() -> None:
     rescope.add_argument("--all", action="store_true", help="rebuild every conversation")
     p_rechunk.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     p_rechunk.set_defaults(func=cmd_rechunk)
+
+    p_eval = sub.add_parser("eval", help="measure search recall@k over a query file")
+    p_eval.add_argument("file", nargs="?", default=str(REPO_ROOT / "eval" / "queries.local.json"))
+    p_eval.add_argument("--k", type=int, default=5)
+    p_eval.add_argument("--verbose", action="store_true", help="show every query, not only misses")
+    p_eval.set_defaults(func=cmd_eval)
 
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")
