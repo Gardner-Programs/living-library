@@ -1,9 +1,14 @@
 """Shared pytest fixtures, auto-discovered for every test in this directory."""
 
-import pytest
+import os
 
-from living_library.db import connect, init_db, insert_conversation, insert_vector
-from living_library.embeddings import embed
+# Keep a developer's .env (which may point at their real store) out of the test run.
+os.environ.setdefault("LIVING_LIBRARY_NO_DOTENV", "1")
+
+import pytest  # noqa: E402
+
+from living_library.db import connect, init_db, insert_conversation, insert_vector  # noqa: E402
+from living_library.embeddings import embed  # noqa: E402
 
 EMBED_DIM = 384  # all-MiniLM-L6-v2 / the FLOAT[384] in schema.sql
 
