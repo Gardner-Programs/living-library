@@ -51,9 +51,10 @@ def _excerpt(text: str, limit: int = SNIPPET_CHARS) -> str:
 def search(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
     """Hybrid search over conversations and their sections, returning lightweight results.
 
-    Fuses four rankings with Reciprocal Rank Fusion: keyword (FTS5) and semantic
-    (vector) search over conversation titles and summaries, and the same two over
-    sections (windows of the transcript). Section hits are collapsed to their
+    Uses four rankings: keyword (FTS5) and semantic (vector) search over
+    conversation titles and summaries, and the same two over sections (windows of
+    the transcript). Reciprocal Rank Fusion merges the two keyword lists and the
+    two semantic lists, then keyword against semantic. Section hits are collapsed to their
     conversation, best rank first, so a topic that only comes up deep inside a long
     session is still found. Never returns full_log.
 
@@ -86,7 +87,13 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
     chunk_vec_ids, chunk_vec_best = _best_per_conversation(
         db.search_chunk_vectors(conn, query_vector, CHUNK_POOL)
     )
-    ranked_ids = fuse([fts_ids, vec_ids, chunk_fts_ids, chunk_vec_ids])[:limit]
+    # Fuse in two stages: keyword lists together and semantic lists together, then
+    # the two against each other. A flat four-way fusion let conversations that are
+    # merely near in both vector lists outrank an exact rare-keyword hit, which
+    # only ever shows up in the keyword lists.
+    keyword_ids = fuse([fts_ids, chunk_fts_ids])
+    semantic_ids = fuse([vec_ids, chunk_vec_ids])
+    ranked_ids = fuse([keyword_ids, semantic_ids])[:limit]
 
     results = []
     for conv_id in ranked_ids:
