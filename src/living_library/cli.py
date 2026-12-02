@@ -12,6 +12,7 @@ Usage:
     python -m living_library.cli retitle [--all] [--yes]
     python -m living_library.cli resummarize [--empty|--all] [--yes]
     python -m living_library.cli import claude-code <folder|session.jsonl>
+    python -m living_library.cli rechunk [--missing|--all] [--yes]
 """
 
 import argparse
@@ -26,6 +27,7 @@ from living_library.adapters import (
     claude_transcript_to_log,
     gemini_export,
 )
+from living_library.chunking import build_chunks
 from living_library.ingest import save_conversation, save_session
 from living_library.messages import parse_messages
 from living_library.search import search
@@ -114,6 +116,7 @@ def import_claude_code(conn, path: str) -> dict[str, int]:
 def cmd_import(args):
     """Import every conversation in a provider export file."""
     if args.format == "claude-code":
+        db.init_db()
         counts = import_claude_code(db.connect(), args.file)
         print(
             f"Imported {counts['saved']} sessions ({counts['unchanged']} unchanged, "
@@ -156,6 +159,8 @@ def cmd_claude_hook(args):
     if len(full_log.strip()) < min_chars:
         print("Session below minimum length; skipped")
         return
+    # Bring an older store up to this release's schema before writing to it.
+    db.init_db()
     conn = db.connect()
     policy = env("SUMMARY_POLICY", "each_turn").strip().lower()
     if policy not in {"each_turn", "session_end"}:
@@ -167,14 +172,10 @@ def cmd_claude_hook(args):
         and event != "SessionEnd"
         and (conversation_id := db.update_session_log(conn, session_id, full_log)) is not None
     ):
-        messages = parse_messages(full_log)
-        db.replace_messages(conn, conversation_id, messages)
         from living_library.summarizers import _extractive
 
-        chunks = [
-            {**message, "summary": _extractive(message["content"] or "")} for message in messages
-        ]
-        db.replace_message_chunks(conn, conversation_id, chunks)
+        db.replace_messages(conn, conversation_id, parse_messages(full_log))
+        db.replace_message_chunks(conn, conversation_id, build_chunks(full_log, _extractive))
         return
     from living_library.summarizers import SUMMARIZER, _extractive, summarize
 
@@ -249,6 +250,30 @@ def cmd_resummarize(args):
     result = resummarize_store(conn, empty_only=not args.all)
     print(f"Backup written to {result['backup']}")
     print(f"Resummarized {result['count']} conversations")
+    if result.get("skipped"):
+        print(f"Kept the old summary for {result['skipped']} with nothing to summarize")
+
+
+def cmd_rechunk(args):
+    """Rebuild per-section rows from each transcript, after confirming."""
+    from living_library.rechunk import plan_rechunk, rechunk_store
+
+    db.init_db()
+    conn = db.connect()
+    plan = plan_rechunk(conn, missing_only=not args.all)
+    scope = "every conversation" if args.all else "conversations missing sections"
+    print(f"Rechunk {scope} ({plan['count']} rows). A backup of the database is written first.")
+    if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
+        print("Aborted")
+        return
+
+    def progress(done, total):
+        if done % 25 == 0 or done == total:
+            print(f"  {done}/{total}", file=sys.stderr)
+
+    result = rechunk_store(conn, missing_only=not args.all, progress=progress)
+    print(f"Backup written to {result['backup']}")
+    print(f"Rechunked {result['count']} conversations into {result['sections']} sections")
 
 
 def cmd_show(args):
@@ -326,6 +351,15 @@ def main() -> None:
     scope.add_argument("--all", action="store_true", help="regenerate every summary")
     p_resummarize.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     p_resummarize.set_defaults(func=cmd_resummarize)
+
+    p_rechunk = sub.add_parser("rechunk", help="rebuild per-section rows from transcripts")
+    rescope = p_rechunk.add_mutually_exclusive_group()
+    rescope.add_argument(
+        "--missing", action="store_true", help="only rows missing or with oversized sections"
+    )
+    rescope.add_argument("--all", action="store_true", help="rebuild every conversation")
+    p_rechunk.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    p_rechunk.set_defaults(func=cmd_rechunk)
 
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")

@@ -42,13 +42,18 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 -- Per-turn summaries are derived from messages; full_log remains authoritative.
+-- A turn longer than the embedding model can read is split into overlapping windows,
+-- one row per window (part 0, 1, ...). Unparsed logs are windowed as one stream (turn 0).
 CREATE TABLE IF NOT EXISTS message_chunks (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     turn_index      INTEGER NOT NULL,
+    part            INTEGER NOT NULL DEFAULT 0,
+    role            TEXT,
+    model           TEXT,
     summary         TEXT NOT NULL,
     content         TEXT NOT NULL,
-    UNIQUE (conversation_id, turn_index)
+    UNIQUE (conversation_id, turn_index, part)
 );
 
 -- Full-text search over title + summary (keyword search, high precision).
