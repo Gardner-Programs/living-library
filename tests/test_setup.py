@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import living_library.cli as cli
 from living_library import db, settings
@@ -57,10 +58,12 @@ def test_load_dotenv_missing_file_is_a_no_op(tmp_path):
 
 
 def test_relative_db_path_resolves_against_repo_root(tmp_path):
-    assert settings.resolve_db_path("data/x.db") == str(settings.REPO_ROOT / "data" / "x.db")
-    assert settings.resolve_db_path(str(tmp_path / "x.db")) == str(tmp_path / "x.db")
-    assert settings.resolve_db_path("~/x.db") == os.path.expanduser("~/x.db")
-    assert settings.resolve_db_path(":memory:") == ":memory:"
+    # Compare paths, not strings: on Windows expanduser output mixes / and \.
+    resolve = settings.resolve_db_path
+    assert Path(resolve("data/x.db")) == settings.REPO_ROOT / "data" / "x.db"
+    assert Path(resolve(str(tmp_path / "x.db"))) == tmp_path / "x.db"
+    assert Path(resolve("~/x.db")) == Path.home() / "x.db"
+    assert resolve(":memory:") == ":memory:"
 
 
 def test_relative_db_path_is_the_same_from_another_folder(tmp_path):
@@ -72,6 +75,37 @@ def test_dotenv_in_current_folder_sets_the_store(tmp_path):
     store = tmp_path / "from-dotenv.db"
     (tmp_path / ".env").write_text(f"LIVING_LIBRARY_DB_PATH={store}\n", encoding="utf-8")
     assert _print_db_path(tmp_path) == str(store)
+
+
+def test_dotenv_in_current_folder_only_sets_our_own_keys(tmp_path):
+    store = tmp_path / "ours.db"
+    (tmp_path / ".env").write_text(
+        f"LIVING_LIBRARY_DB_PATH={store}\nOTHER_PROJECT_API_KEY=secret\n", encoding="utf-8"
+    )
+    code = (
+        "import os; from living_library import db; "
+        "print(db.DB_PATH); print(os.environ.get('OTHER_PROJECT_API_KEY'))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env=_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    ).stdout.split()
+    assert out == [str(store), "None"]
+
+
+def test_load_dotenv_prefix_filter(tmp_path, monkeypatch):
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("LIVING_LIBRARY_LL_X=1\nLL_FOREIGN_X=2\n", encoding="utf-8")
+    for key in ("LIVING_LIBRARY_LL_X", "LL_FOREIGN_X"):
+        monkeypatch.delenv(key, raising=False)
+    assert settings.load_dotenv(dotenv, settings.OWN_PREFIXES) == ["LIVING_LIBRARY_LL_X"]
+    assert "LL_FOREIGN_X" not in os.environ
+    monkeypatch.delenv("LIVING_LIBRARY_LL_X")
 
 
 def test_explicit_variable_beats_dotenv(tmp_path):
@@ -165,4 +199,6 @@ def test_console_is_reconfigured_to_utf8(monkeypatch):
     cli._utf8_console()
     print("café \U0001f4da", file=sys.stdout)
     sys.stdout.flush()
-    assert raw.getvalue().decode("utf-8") == "café \U0001f4da\n"
+    assert sys.stdout.encoding == "utf-8"
+    # Windows writes the newline as \r\n; the encoding is what this test is about.
+    assert raw.getvalue().decode("utf-8").replace("\r\n", "\n") == "café \U0001f4da\n"

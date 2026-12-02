@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from living_library import db
 from living_library.embeddings import MODEL_NAME, embed
+from living_library.settings import env
 
 CANDIDATE_POOL = 20
 
@@ -50,6 +51,10 @@ def _excerpt(text: str, limit: int = SNIPPET_CHARS) -> str:
     return text[: cut if cut > limit // 2 else limit] + "..."
 
 
+# Vector distance (L2 on unit vectors) at or under which a hit counts as a real
+# match: 1.0 is cosine similarity 0.5. On the owner's store, true matches for
+# reworded queries sat at 0.70-0.94 and unrelated queries' best hits at 1.10+.
+MAX_DISTANCE = float(env("MAX_DISTANCE", "1.0"))
 # With a filter, most candidates may be filtered out, so each list fetches more.
 FILTERED_POOL_FACTOR = 5
 
@@ -88,6 +93,7 @@ def search(
     sources: list[str] | None = None,
     exclude_sources: list[str] | None = None,
     since: str | None = None,
+    strong_only: bool = True,
 ) -> list[dict]:
     """Hybrid search over conversations and their sections, returning lightweight results.
 
@@ -112,11 +118,16 @@ def search(
     since : str or None, optional
         Only conversations first saved after this: ``"7d"``, ``"2w"``, ``"12h"``
         or a date such as ``"2026-11-01"``.
+    strong_only : bool, optional
+        Drop results with no real match (default True), so an empty list means
+        nothing matched. False keeps them, flagged ``weak: true``.
 
     Returns
     -------
     list[dict]
-        Rows with ``id``, ``title`` and ``summary``, most relevant first. When a
+        Rows with ``id``, ``title``, ``summary``, ``score`` (fused rank score),
+        ``matched`` (``keyword`` and/or ``semantic``) and ``weak``, most relevant
+        first; empty when nothing matched (with ``strong_only``). When a
         section matched, the row also has ``chunk_id`` (pass it to read_sections),
         ``snippet`` (about 200 characters; keyword matches are wrapped in ``[ ]``),
         and ``position`` / ``of`` (where that section sits in the conversation).
@@ -130,24 +141,60 @@ def search(
         return rows if allowed is None else [row for row in rows if row[key] in allowed]
 
     query_vector = embed(query)
-    fts_ids = [row["id"] for row in keep(db.search_fts(conn, query, pool), "id")]
-    vec_ids = [
-        row["conversation_id"]
-        for row in keep(db.search_vectors(conn, query_vector, pool), "conversation_id")
-    ]
-    chunk_fts_ids, chunk_fts_best = _best_per_conversation(
-        keep(db.search_chunks_fts(conn, query, chunk_pool), "conversation_id")
+
+    def keyword_rows(search_fn, size, key):
+        """AND first; if that finds too little, top up with OR (bm25 ranks more terms first).
+
+        Returns (all rows, the AND rows alone)."""
+        exact = keep(search_fn(conn, query, size), key)
+        rows = list(exact)
+        if len(rows) < size and len(db.fts_terms(query)) > 1:
+            have = {row[key] for row in rows}
+            rows += [r for r in keep(search_fn(conn, query, size, "OR"), key) if r[key] not in have]
+        return rows, exact
+
+    fts_rows, fts_exact = keyword_rows(db.search_fts, pool, "id")
+    fts_ids = [row["id"] for row in fts_rows]
+    vec_rows = keep(db.search_vectors(conn, query_vector, pool), "conversation_id")
+    vec_ids = [row["conversation_id"] for row in vec_rows]
+    chunk_fts_rows, chunk_fts_exact = keyword_rows(db.search_chunks_fts, chunk_pool, "chunk_id")
+    # Conversations containing every term, just not in one section, rank right after
+    # exact section hits, by their best section for the rarest term. Otherwise an
+    # everyday word in the query ("python") would flood the OR top-up and push them out.
+    all_terms = _conversations_with_every_term(conn, query, allowed)
+    if all_terms:
+        rarest = min(db.fts_terms(query), key=lambda t: len(db.conversations_with_term(conn, t)))
+        have = {row["chunk_id"] for row in chunk_fts_exact}
+        spread = [
+            row
+            for row in db.search_chunks_fts(conn, rarest, chunk_pool * 10)
+            if row["conversation_id"] in all_terms and row["chunk_id"] not in have
+        ]
+        rest = [
+            r
+            for r in chunk_fts_rows[len(chunk_fts_exact) :]
+            if r["chunk_id"] not in {x["chunk_id"] for x in spread}
+        ]
+        chunk_fts_rows = chunk_fts_exact + spread + rest
+    chunk_fts_ids, chunk_fts_best = _best_per_conversation(chunk_fts_rows)
+    chunk_vec_rows = keep(
+        db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id"
     )
-    chunk_vec_ids, chunk_vec_best = _best_per_conversation(
-        keep(db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id")
-    )
+    chunk_vec_ids, chunk_vec_best = _best_per_conversation(chunk_vec_rows)
+
     # Fuse in two stages: keyword lists together and semantic lists together, then
     # the two against each other. A flat four-way fusion let conversations that are
     # merely near in both vector lists outrank an exact rare-keyword hit, which
     # only ever shows up in the keyword lists.
     keyword_ids = fuse([fts_ids, chunk_fts_ids])
     semantic_ids = fuse([vec_ids, chunk_vec_ids])
-    ranked_ids = fuse([keyword_ids, semantic_ids])[:limit]
+    scores = fuse_scores([keyword_ids, semantic_ids])
+    strong = _strong_matches(fts_exact, chunk_fts_exact, all_terms, vec_rows, chunk_vec_rows)
+    ranked_ids = [
+        conv_id
+        for conv_id in sorted(scores, key=scores.get, reverse=True)
+        if conv_id in strong or not strong_only
+    ][:limit]
 
     results = []
     for conv_id in ranked_ids:
@@ -155,6 +202,8 @@ def search(
         if row is None:
             continue
         result = dict(row)
+        matched = sorted(strong.get(conv_id, ()))
+        result.update(score=round(scores[conv_id], 5), matched=matched, weak=not matched)
         hit = _pick_section(conv_id, chunk_fts_ids, chunk_fts_best, chunk_vec_ids, chunk_vec_best)
         if hit is not None:
             chunk_id, snippet = hit
@@ -172,6 +221,39 @@ def search(
     return results
 
 
+def _conversations_with_every_term(conn, query, allowed) -> set[int]:
+    """Conversations that contain every query term somewhere (multi-term queries only)."""
+    terms = db.fts_terms(query)
+    if len(terms) < 2:
+        return set()
+    found = None
+    for term in terms:
+        ids = db.conversations_with_term(conn, term)
+        found = ids if found is None else found & ids
+        if not found:
+            return set()
+    return found if allowed is None else found & allowed
+
+
+def _strong_matches(fts_exact, chunk_fts_exact, all_terms, vec_rows, chunk_vec_rows):
+    """Map each conversation with real evidence to how it matched.
+
+    ``keyword``: every query term appears in it (in one section, in its title or
+    summary, or spread across sections). ``semantic``: a summary or section within
+    MAX_DISTANCE of the query. Conversations that only share an everyday word, or
+    are merely the least distant of unrelated vectors, are left out, so a query
+    about something never discussed returns nothing.
+    """
+    strong: dict[int, set[str]] = {}
+    keyword = {r["id"] for r in fts_exact} | {r["conversation_id"] for r in chunk_fts_exact}
+    for conv_id in keyword | all_terms:
+        strong.setdefault(conv_id, set()).add("keyword")
+    for row in [*vec_rows, *chunk_vec_rows]:
+        if row["distance"] <= MAX_DISTANCE:
+            strong.setdefault(row["conversation_id"], set()).add("semantic")
+    return strong
+
+
 def _pick_section(conv_id, fts_ids, fts_best, vec_ids, vec_best):
     """Choose the section to point at: the one ranked higher in its own list.
 
@@ -185,6 +267,15 @@ def _pick_section(conv_id, fts_ids, fts_best, vec_ids, vec_best):
     if vec_rank is not None:
         return vec_best[conv_id]["chunk_id"], None
     return None
+
+
+def fuse_scores(ranked_lists: list[list[int]], k: int = 60) -> dict[int, float]:
+    """Reciprocal Rank Fusion scores: each id gets the sum of 1 / (k + rank) over lists."""
+    scores: dict[int, float] = {}
+    for ranked_list in ranked_lists:
+        for rank, item in enumerate(ranked_list):
+            scores[item] = scores.get(item, 0) + 1 / (k + rank)
+    return scores
 
 
 def fuse(ranked_lists: list[list[int]], k: int = 60) -> list[int]:

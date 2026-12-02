@@ -213,12 +213,16 @@ def test_exact_keyword_hit_beats_conversations_only_near_in_both_vector_lists(
         lambda *a: [{"chunk_id": 1, "conversation_id": keyword_only, "snippet": "[word]"}],
     )
     monkeypatch.setattr(
-        db, "search_vectors", lambda *a: [{"conversation_id": i} for i in near_everywhere]
+        db,
+        "search_vectors",
+        lambda *a: [{"conversation_id": i, "distance": 0.9} for i in near_everywhere],
     )
     monkeypatch.setattr(
         db,
         "search_chunk_vectors",
-        lambda *a: [{"chunk_id": 100 + i, "conversation_id": i} for i in near_everywhere],
+        lambda *a: [
+            {"chunk_id": 100 + i, "conversation_id": i, "distance": 0.9} for i in near_everywhere
+        ],
     )
     monkeypatch.setattr(db, "section_position", lambda *a: (1, 1))
 

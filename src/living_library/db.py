@@ -387,13 +387,16 @@ def section_position(conn: sqlite3.Connection, chunk_id: int) -> tuple[int, int]
     return (row["position"], row["total"]) if row else None
 
 
-def search_chunks_fts(conn: sqlite3.Connection, query: str, limit: int = 100) -> list[sqlite3.Row]:
+def search_chunks_fts(
+    conn: sqlite3.Connection, query: str, limit: int = 100, operator: str = "AND"
+) -> list[sqlite3.Row]:
     """Keyword search over section summaries and full text, best match first.
 
     Returns rows of (chunk_id, conversation_id, snippet); the snippet is a short
     excerpt around the matched terms, with matches wrapped in ``[`` and ``]``.
+    ``operator`` is ``AND`` (every term in one section) or ``OR`` (any term).
     """
-    sanitized = _sanitize_fts_query(query)
+    sanitized = _sanitize_fts_query(query, operator)
     if not sanitized:
         return []
     return conn.execute(
@@ -651,31 +654,61 @@ def get_summary_row(conn: sqlite3.Connection, conv_id: int) -> sqlite3.Row | Non
     return row
 
 
-def _sanitize_fts_query(query: str) -> str:
-    """Quote each term so FTS5 treats the query as literal text.
+def fts_terms(query: str) -> list[str]:
+    """Split a query into search terms, dropping common words that carry no topic.
 
-    Wraps every whitespace-separated term in double quotes (doubling any internal
-    quote to escape it), which neutralizes FTS5 query operators and special
-    characters so arbitrary user input cannot raise a syntax error. This trades
-    away FTS operator support: input is matched as plain AND-ed terms.
+    Stopwords are kept only when the query is nothing but stopwords, so "how do I"
+    still searches for something.
     """
-    return " ".join('"' + word.replace('"', '""') + '"' for word in query.split())
+    from living_library.stopwords import STOPWORDS
+
+    words = query.split()
+    kept = [w for w in words if w.strip(".,;:!?\"'()[]{}").lower() not in STOPWORDS]
+    return kept or words
 
 
-def search_fts(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[sqlite3.Row]:
+def _sanitize_fts_query(query: str, operator: str = "AND") -> str:
+    """Quote each term so FTS5 treats the query as literal text, joined by ``operator``.
+
+    Quoting (doubling any internal quote) neutralizes FTS5 syntax so arbitrary
+    input cannot raise an error. ``AND`` requires every term; ``OR`` any of them,
+    and FTS5's bm25 rank still puts rows matching more (and rarer) terms first.
+    """
+    quoted = ['"' + word.replace('"', '""') + '"' for word in fts_terms(query)]
+    return f" {operator} ".join(quoted) if operator == "OR" else " ".join(quoted)
+
+
+def conversations_with_term(conn: sqlite3.Connection, term: str) -> set[int]:
+    """Ids of conversations whose title, summary or any section contains ``term``."""
+    quoted = '"' + term.replace('"', '""') + '"'
+    rows = conn.execute(
+        """SELECT mc.conversation_id FROM chunks_fts
+        JOIN message_chunks mc ON mc.id = chunks_fts.rowid
+        WHERE chunks_fts MATCH ?
+        UNION
+        SELECT rowid FROM conversations_fts WHERE conversations_fts MATCH ?""",
+        (quoted, quoted),
+    )
+    return {row[0] for row in rows}
+
+
+def search_fts(
+    conn: sqlite3.Connection, query: str, limit: int = 5, operator: str = "AND"
+) -> list[sqlite3.Row]:
     """Keyword search over title and summary via FTS5.
 
-    Tier-1 search: returns lightweight rows only, never full_log. Multi-word
-    queries are treated as AND (every term must match).
+    Tier-1 search: returns lightweight rows only, never full_log.
 
     Parameters
     ----------
     conn : sqlite3.Connection
         Open database connection.
     query : str
-        Search terms; multiple words are AND-ed together.
+        Search terms; stopwords are dropped and the rest joined by ``operator``.
     limit : int, optional
         Maximum number of rows to return (default 5).
+    operator : str, optional
+        ``AND`` (default; every term must match) or ``OR`` (any term).
 
     Returns
     -------
@@ -683,7 +716,7 @@ def search_fts(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[sql
         Rows of (id, title, summary) ranked by relevance, or an empty list when
         nothing matches.
     """
-    sanitized = _sanitize_fts_query(query)
+    sanitized = _sanitize_fts_query(query, operator)
     if not sanitized:
         return []
     rows = conn.execute(

@@ -1,7 +1,9 @@
 """Search evaluation: how often does search put the right conversation in the top k?
 
 A query file is a JSON list of ``{"query": "...", "expected": [conversation ids]}``
-(``expected`` may also be a single id, and ``note`` is free text). A query counts as
+(``expected`` may also be a single id, and ``note`` is free text). An empty
+``expected`` list means the query is about something not in the store, and it
+passes only when search returns nothing. A query counts as
 found when any expected id is in the top ``k`` results. Real queries name private
 conversations, so keep them in a gitignored file (``eval/*.local.json``); the
 repo ships a synthetic set in tests/eval for CI.
@@ -51,7 +53,13 @@ def evaluate(conn: sqlite3.Connection, queries: list[dict], k: int = 5, search_f
     results = []
     for item in queries:
         ids = [row["id"] for row in search_fn(conn, item["query"], k)]
-        rank = next((i + 1 for i, conv_id in enumerate(ids) if conv_id in item["expected"]), None)
+        if not item["expected"]:
+            # An empty expected list means "this is not in the store": pass on no results.
+            rank = None if ids else 1
+        else:
+            rank = next(
+                (i + 1 for i, conv_id in enumerate(ids) if conv_id in item["expected"]), None
+            )
         results.append({**item, "rank": rank, "top": ids})
     found = [r for r in results if r["rank"] is not None]
     total = len(results)

@@ -69,8 +69,10 @@ Without activating, call the venv's interpreter directly: `.venv/bin/python` on
 macOS/Linux, `.venv\Scripts\python.exe` on Windows.
 
 Settings are read from the environment, then from a `.env` file in the current
-folder, then from `.env` at the repo root. A variable that is already set always
-wins over the file. A relative `LIVING_LIBRARY_DB_PATH` is resolved against the
+folder (only `LIVING_LIBRARY_*` and `AKASHIC_*` keys, since the hook runs inside
+other projects' folders), then from `.env` at the repo root. A variable that is
+already set always wins over the file. Set `LIVING_LIBRARY_NO_DOTENV=1` to skip
+`.env` files entirely. A relative `LIVING_LIBRARY_DB_PATH` is resolved against the
 repo root, not the folder you run from, so every command finds the same store.
 `init` and `serve_mcp` print the store path they are using.
 
@@ -166,6 +168,13 @@ section vectors embed the section text itself (sections are sized to fit the
 model). Section hits collapse to their conversation, best rank first. REST:
 `GET /search?query=...` adds the optional `chunk_id`, `snippet`, `position` and
 `of`, and `GET /sections/{chunk_id}?older=1&newer=1&max_chars=4000` scrolls.
+
+Search returns only real matches: every query word appears in the conversation
+(stopwords like "the" or "how" are ignored, and the words may be in different
+sections), or it is close in meaning (vector distance at most
+`LIVING_LIBRARY_MAX_DISTANCE`, default 1.0). An empty result means nothing
+matched. Each result has `score`, `matched` (`keyword`, `semantic`) and `weak`;
+`--weak` (CLI) or `strong_only=false` (REST, MCP) also lists weak neighbours.
 
 Filter by source prefix or date: `search "..." --exclude-source fleet: --since 7d`
 (CLI), `source`/`exclude_source`/`since` query parameters (REST), or

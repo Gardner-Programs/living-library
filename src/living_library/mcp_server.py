@@ -30,6 +30,7 @@ def search_memory(
     sources: list[str] | None = None,
     exclude_sources: list[str] | None = None,
     since: str | None = None,
+    strong_only: bool = True,
 ) -> list[dict]:
     """Search the user's stored past conversations and return the best matches.
 
@@ -44,13 +45,18 @@ def search_memory(
     if you need more. Use get_conversation (the whole transcript) only as a last
     resort; long sessions are very large.
 
+    Each row has score (higher is better) and matched: "keyword" (every query
+    word appears in it) and/or "semantic" (close in meaning). An EMPTY list means
+    nothing in memory matches: stop there instead of reading unrelated sessions.
+    Pass strong_only=False only to see weak, probably unrelated neighbours.
+
     Optional filters: sources / exclude_sources match the start of a
     conversation's source ("claude-code"; "fleet:" is every fleet agent run, most
     of the store). since: "7d", "2w", "12h" or a date like "2026-11-01".
     """
     conn = db.connect()
     try:
-        return search(conn, query, limit, sources, exclude_sources, since)
+        return search(conn, query, limit, sources, exclude_sources, since, strong_only)
     finally:
         conn.close()
 

@@ -75,6 +75,9 @@ class SearchResult(BaseModel):
     snippet: str | None = None
     position: int | None = None
     of: int | None = None
+    score: float | None = None
+    matched: list[str] | None = None
+    weak: bool | None = None
 
 
 class ConversationPreview(BaseModel):
@@ -110,11 +113,12 @@ def search_conversation_endpoint(
     source: list[str] | None = Query(default=None, description="keep sources starting with"),
     exclude_source: list[str] | None = Query(default=None, description="drop sources"),
     since: str | None = Query(default=None, description="7d, 2w, 12h or YYYY-MM-DD"),
+    strong_only: bool = Query(default=True, description="drop results with no real match"),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     """Hybrid search over stored conversations; return ranked lightweight rows."""
     try:
-        return search(conn, query, limit, source, exclude_source, since)
+        return search(conn, query, limit, source, exclude_source, since, strong_only)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
 

@@ -82,5 +82,17 @@
    6
   ],
   "note": "rephrasing"
+ },
+ {
+  "query": "levainwhisper kitchen starter",
+  "expected": [
+   3
+  ],
+  "note": "rare term + common words"
+ },
+ {
+  "query": "zebra quantum lasagna",
+  "expected": [],
+  "note": "not in the store"
  }
 ]
