@@ -19,38 +19,6 @@ from living_library.mcp_server import (
     search_memory,
 )
 
-DUMMY_CONVERSATIONS = [
-    {
-        "full_log": "User: SQLite or Postgres? Assistant: SQLite for local single-user.",
-        "title": "SQLite vs Postgres for local-first",
-        "source": "claude",
-    },
-    {
-        "full_log": "User: quick pasta recipe? Assistant: aglio e olio with garlic, oil.",
-        "title": "Quick aglio e olio recipe",
-        "source": "ollama",
-    },
-]
-
-
-@pytest.fixture
-def mcp_store(tmp_path, monkeypatch, mock_embed):
-    """Point the MCP tools at a fresh, pre-seeded temp db instead of the real store."""
-    db_path = str(tmp_path / "mcp.db")
-    db.init_db(db_path)
-
-    # The tools call db.connect() with no args. Redirect it to the temp db, and
-    # hand back a fresh connection per call so a tool closing one (it does, in a
-    # finally) does not break a later call in the same test.
-    real_connect = db.connect
-    monkeypatch.setattr(db, "connect", lambda *a, **k: real_connect(db_path))
-
-    seed = real_connect(db_path)
-    for c in DUMMY_CONVERSATIONS:
-        save_conversation(seed, c["full_log"], c["title"], c["source"])
-    seed.close()
-    return db_path
-
 
 def test_search_memory_returns_lightweight_rows(mcp_store):
     results = search_memory("database")

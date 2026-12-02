@@ -169,10 +169,11 @@ def read_sections_endpoint(
 def conversation_context_endpoint(
     conv_id: int,
     recent_turns: int = Query(default=6, ge=0, le=100),
+    max_chars: int | None = Query(default=None, ge=0, description="cap on recent turns"),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     """Build a compact brief plus a bounded window of full recent turns."""
-    result = build_context(conn, conv_id, recent_turns)
+    result = build_context(conn, conv_id, recent_turns, max_chars)
     if result is None:
         raise HTTPException(status_code=404, detail=f"No conversation with id {conv_id}")
     return result

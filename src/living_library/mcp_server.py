@@ -17,7 +17,7 @@ or once for every window, as a shared HTTP server (see README, "One shared serve
 
 from mcp.server.mcpserver import MCPServer
 
-from living_library import db
+from living_library import db, usage
 from living_library.context import build_context
 from living_library.search import search
 from living_library.sections import read_sections as _read_sections
@@ -26,6 +26,7 @@ mcp = MCPServer("Living Library")
 
 
 @mcp.tool()
+@usage.logged
 def search_memory(
     query: str,
     limit: int = 5,
@@ -66,6 +67,7 @@ def search_memory(
 
 
 @mcp.tool()
+@usage.logged
 def get_conversation(conv_id: int) -> dict:
     """Return one full stored conversation by its id, including the transcript.
 
@@ -84,6 +86,7 @@ def get_conversation(conv_id: int) -> dict:
 
 
 @mcp.tool()
+@usage.logged
 def read_sections(chunk_id: int, older: int = 0, newer: int = 0, max_chars: int = 4000) -> dict:
     """Read one section of a stored conversation plus nearby sections, oldest first.
 
@@ -106,6 +109,7 @@ def read_sections(chunk_id: int, older: int = 0, newer: int = 0, max_chars: int 
 
 
 @mcp.tool()
+@usage.logged
 def get_message(message_id: int) -> dict:
     """Retrieve one full section by id (same ids as read_sections and older_chunk_ids)."""
     conn = db.connect()
@@ -119,11 +123,17 @@ def get_message(message_id: int) -> dict:
 
 
 @mcp.tool()
-def get_conversation_context(conv_id: int, recent_turns: int = 6) -> dict:
-    """Build a compact context: conversation brief, older turn summaries and recent full turns."""
+@usage.logged
+def get_conversation_context(conv_id: int, recent_turns: int = 6, max_chars: int = 8000) -> dict:
+    """Build a compact context: conversation brief, older turn summaries and recent full turns.
+
+    max_chars caps the recent turns: the oldest are dropped first and the newest is
+    cut short if it alone is too long; truncated is true when that happened. Read
+    more with read_sections(chunk_id) instead of raising the cap.
+    """
     conn = db.connect()
     try:
-        result = build_context(conn, conv_id, recent_turns)
+        result = build_context(conn, conv_id, recent_turns, max_chars)
         if result is None:
             raise ValueError("No conversation by that id found.")
         return result
@@ -142,9 +152,34 @@ def run_mcp(http: bool = False, host: str = "127.0.0.1", port: int = DEFAULT_HTT
     """
     db.init_db()
     if http:
-        mcp.run("streamable-http", host=host, port=port, stateless_http=True, json_response=True)
+        import uvicorn
+
+        app = mcp.streamable_http_app(stateless_http=True, json_response=True, host=host)
+        uvicorn.run(tag_client_session(app), host=host, port=port, log_level="warning")
     else:
+        usage.set_process_session(usage.process_session_id())
         mcp.run()
+
+
+def tag_client_session(app):
+    """ASGI wrapper: record the X-Client-Session header for the call log.
+
+    Windows sharing one HTTP server can't be told apart otherwise; command-tower
+    sends one per window. Without the header, calls are logged with no session.
+    """
+
+    async def wrapped(scope, receive, send):
+        if scope.get("type") == "http":
+            for name, value in scope.get("headers", []):
+                if name == b"x-client-session":
+                    token = usage.client_session.set(value.decode("latin-1")[:100])
+                    try:
+                        return await app(scope, receive, send)
+                    finally:
+                        usage.client_session.reset(token)
+        return await app(scope, receive, send)
+
+    return wrapped
 
 
 if __name__ == "__main__":
