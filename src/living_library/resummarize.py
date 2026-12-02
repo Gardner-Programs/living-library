@@ -4,7 +4,7 @@ import sqlite3
 
 from living_library import db
 from living_library.embeddings import embed
-from living_library.summarizers import SUMMARIZER, summarize
+from living_library.summarizers import SUMMARIZER, _extractive_units, summarize
 
 
 def plan_resummarize(conn: sqlite3.Connection, empty_only: bool = True) -> dict:
@@ -18,6 +18,16 @@ def resummarize_store(conn: sqlite3.Connection, empty_only: bool = True) -> dict
     backup_path = db.backup(conn, "pre-resummarize")
     rows = db.list_for_resummarize(conn, empty_only=empty_only)
     generated = {row["id"]: summarize(row["full_log"]) for row in rows}
+    # A transcript with nothing to summarize ("Reply with just: ok", or only a
+    # command caveat) legitimately yields an empty extractive summary. Keep that
+    # row's current summary instead of aborting the whole run.
+    skipped = [
+        row["id"]
+        for row in rows
+        if not (generated[row["id"]] or "").strip() and not _extractive_units(row["full_log"])
+    ]
+    for conv_id in skipped:
+        generated.pop(conv_id)
     if any(not summary or not summary.strip() for summary in generated.values()):
         raise RuntimeError("Summarizer returned an empty summary; no rows were changed")
     vectors = {conv_id: embed(summary) for conv_id, summary in generated.items()}
@@ -49,4 +59,4 @@ def resummarize_store(conn: sqlite3.Connection, empty_only: bool = True) -> dict
     except BaseException:
         conn.rollback()
         raise
-    return {"count": len(generated), "backup": backup_path}
+    return {"count": len(generated), "skipped": len(skipped), "backup": backup_path}

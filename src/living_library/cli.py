@@ -249,6 +249,8 @@ def cmd_resummarize(args):
     result = resummarize_store(conn, empty_only=not args.all)
     print(f"Backup written to {result['backup']}")
     print(f"Resummarized {result['count']} conversations")
+    if result.get("skipped"):
+        print(f"Kept the old summary for {result['skipped']} with nothing to summarize")
 
 
 def cmd_rechunk(args):
