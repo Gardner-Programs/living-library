@@ -10,9 +10,9 @@ from pathlib import Path
 
 import sqlite_vec
 
-from living_library.settings import env
+from living_library.settings import env, resolve_db_path
 
-DB_PATH = env("DB_PATH", "data/akashic.db")
+DB_PATH = resolve_db_path(env("DB_PATH", "data/akashic.db"))
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema.sql"
 
 

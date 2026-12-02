@@ -1,4 +1,6 @@
 """The project was renamed from akashic-codex; old names must keep working."""
+
+import os
 import subprocess
 import sys
 
@@ -27,7 +29,15 @@ def test_legacy_imports_are_the_same_modules():
     assert old_db is db and old_save is save_session
 
 
-def test_legacy_cli_module_still_runs():
-    p = subprocess.run([sys.executable, "-m", "akashic_codex.cli", "--help"],
-                       capture_output=True, text=True, timeout=120)
+def test_legacy_cli_module_still_runs(tmp_path):
+    # Run from outside the repo root: the shim must not depend on the current folder.
+    env = {**os.environ, "PYTHONPATH": str(settings.REPO_ROOT / "src")}
+    p = subprocess.run(
+        [sys.executable, "-m", "akashic_codex.cli", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=tmp_path,
+        env=env,
+    )
     assert p.returncode == 0 and "serve_mcp" in p.stdout

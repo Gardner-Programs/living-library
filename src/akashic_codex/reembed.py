@@ -1,4 +1,5 @@
 """Old name: alias of living_library.reembed."""
+
 import sys
 
 from living_library import reembed as _module

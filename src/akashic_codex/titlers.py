@@ -1,4 +1,5 @@
 """Old name: alias of living_library.titlers."""
+
 import sys
 
 from living_library import titlers as _module

@@ -11,6 +11,7 @@ Usage:
     python -m living_library.cli reembed [--yes]
     python -m living_library.cli retitle [--all] [--yes]
     python -m living_library.cli resummarize [--empty|--all] [--yes]
+    python -m living_library.cli import claude-code <folder|session.jsonl>
 """
 
 import argparse
@@ -34,7 +35,7 @@ from living_library.settings import env
 def cmd_init(args):
     """Create the database."""
     db.init_db()
-    print("Database Initialized")
+    print(f"Database Initialized: {db.DB_PATH}")
 
 
 def cmd_serve_api(args):
@@ -48,6 +49,8 @@ def cmd_serve_mcp(args):
     """Start the MCP server over stdio (normally launched by an MCP client)."""
     from living_library.mcp_server import run_mcp
 
+    # stdout carries the MCP protocol, so the path goes to stderr.
+    print(f"Living Library store: {db.DB_PATH}", file=sys.stderr)
     run_mcp()
 
 
@@ -61,8 +64,62 @@ def cmd_save(args):
     print(f"Conversation saved ID: {conv_id}")
 
 
+def claude_code_transcripts(path: str) -> list[Path]:
+    """List main-session Claude Code transcripts under a folder (or one .jsonl file).
+
+    Subagent transcripts (``subagents/agent-*.jsonl``) are skipped: the auto-save
+    hook only records main sessions, and an import should match it.
+    """
+    root = Path(path).expanduser()
+    if root.is_file():
+        return [root]
+    if not root.is_dir():
+        raise FileNotFoundError(f"No such file or folder: {root}")
+    return sorted(
+        file
+        for file in root.rglob("*.jsonl")
+        if "subagents" not in file.parts and not file.name.startswith("agent-")
+    )
+
+
+def import_claude_code(conn, path: str) -> dict[str, int]:
+    """Save Claude Code session transcripts, keyed by session id (the file name).
+
+    Idempotent: sessions upsert by session_id, and a session whose stored
+    transcript already matches is skipped without re-summarizing.
+    """
+    min_chars = int(env("MIN_SESSION_CHARS", "200"))
+    counts = {"saved": 0, "unchanged": 0, "skipped": 0, "failed": 0}
+    for file in claude_code_transcripts(path):
+        session_id = file.stem
+        try:
+            full_log = claude_transcript_to_log(str(file))
+            if len(full_log.strip()) < min_chars:
+                counts["skipped"] += 1
+                continue
+            existing = conn.execute(
+                "SELECT full_log FROM conversations WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            if existing is not None and existing["full_log"] == full_log:
+                counts["unchanged"] += 1
+                continue
+            save_session(conn, session_id, full_log, source="claude-code")
+            counts["saved"] += 1
+        except Exception as error:
+            print(f"Failed {file}: {error}", file=sys.stderr)
+            counts["failed"] += 1
+    return counts
+
+
 def cmd_import(args):
     """Import every conversation in a provider export file."""
+    if args.format == "claude-code":
+        counts = import_claude_code(db.connect(), args.file)
+        print(
+            f"Imported {counts['saved']} sessions ({counts['unchanged']} unchanged, "
+            f"{counts['skipped']} too short, {counts['failed']} failed)"
+        )
+        return
     parsers = {"claude": claude_export, "gemini": gemini_export, "chatgpt": chatgpt_export}
     conversations = parsers[args.format](args.file)
     conn = db.connect()
@@ -217,7 +274,16 @@ def cmd_search(args):
         print(f"{result['summary']}")
 
 
+def _utf8_console() -> None:
+    """Never crash printing a transcript on a console with a narrow encoding (Windows cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    _utf8_console()
     parser = argparse.ArgumentParser(prog="living_library", description="Local AI memory store")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -229,9 +295,13 @@ def main() -> None:
     p_save.add_argument("--source")
     p_save.set_defaults(func=cmd_save)
 
-    p_import = sub.add_parser("import", help="batch import a Claude, Gemini, or ChatGPT export")
-    p_import.add_argument("format", choices=("claude", "gemini", "chatgpt"))
-    p_import.add_argument("file", help="provider export JSON file")
+    p_import = sub.add_parser(
+        "import", help="batch import a provider export or Claude Code session transcripts"
+    )
+    p_import.add_argument("format", choices=("claude", "gemini", "chatgpt", "claude-code"))
+    p_import.add_argument(
+        "file", help="provider export JSON file, or for claude-code a folder or .jsonl file"
+    )
     p_import.set_defaults(func=cmd_import)
 
     p_hook = sub.add_parser(

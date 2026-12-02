@@ -1,4 +1,5 @@
 """Old name: alias of living_library.migrations."""
+
 import sys
 
 from living_library import migrations as _module
