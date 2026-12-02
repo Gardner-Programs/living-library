@@ -4,7 +4,8 @@ Use when: saving, searching or retrieving past conversations across models; work
 
 ## Run
 - MCP server `living-library` (local scope, this folder only; other windows use tools/command-tower): `LIVING_LIBRARY_DB_PATH=~/.akashic/akashic.db .venv/bin/python -m living_library.cli serve_mcp`
-- CLI: `.venv/bin/python -m living_library.cli init|save|search|show|reembed|retitle|serve_api|serve_mcp`
+- CLI: `.venv/bin/python -m living_library.cli init|save|search|show|import|rechunk|resummarize|reembed|retitle|eval|serve_api|serve_mcp`
+- Search eval: `cli eval ~/.akashic/eval-queries.local.json` (private queries; never commit them)
 - REST: `... cli serve_api --reload` (127.0.0.1:8000)
 - Tests: `.venv/bin/python -m pytest -q`; lint: `ruff check`
 
@@ -20,6 +21,8 @@ Use when: saving, searching or retrieving past conversations across models; work
 - Real DB is ~/.akashic/akashic.db (private; not the repo's data/). The MCP venv path above is hardcoded in ~/.claude.json; recreate the venv and update it if the folder moves.
 - `LIVING_LIBRARY_TITLER`: heuristic (default) or ollama:<model>.
 - If the living-library MCP fails to connect, check the venv path and DB path first.
+- Failed auto-saves are logged to `~/.akashic/hook-errors.log` (the hook's own output goes to /dev/null).
+- After a schema change, run `rechunk --yes` if sections are missing; it backs up first. A long-running reader blocks its final write.
 - Renamed from akashic-codex (#49). The `akashic_codex` package is a shim (same modules) and
   `AKASHIC_*` env vars still work, so old hooks/configs don't break; use the new names in new code.
   DB files keep the `akashic.db` name on purpose.
