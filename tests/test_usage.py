@@ -9,7 +9,6 @@ import time
 from pathlib import Path
 
 import pytest
-from tests.test_mcp import mcp_store  # noqa: F401 - fixture
 
 from living_library import usage
 from living_library.mcp_server import (
@@ -34,7 +33,7 @@ def lines(path: Path) -> list[dict]:
     return [json.loads(raw) for raw in path.read_text(encoding="utf-8").splitlines()]
 
 
-def test_each_tool_writes_one_well_formed_line(mcp_store, call_log):  # noqa: F811
+def test_each_tool_writes_one_well_formed_line(mcp_store, call_log):
     hits = search_memory("recipe")
     conv_id, chunk_id = hits[0]["id"], hits[0]["chunk_id"]
     get_conversation(conv_id)
@@ -60,28 +59,28 @@ def test_each_tool_writes_one_well_formed_line(mcp_store, call_log):  # noqa: F8
     assert chunk_id in search["ids"]["chunk"]
 
 
-def test_failed_call_is_logged_as_error(mcp_store, call_log):  # noqa: F811
+def test_failed_call_is_logged_as_error(mcp_store, call_log):
     with pytest.raises(ValueError):
         get_conversation(999_999)
     (ln,) = lines(call_log)
     assert ln["error"] is True and ln["error_type"] == "ValueError" and ln["results"] == 0
 
 
-def test_unwritable_log_does_not_break_the_call(mcp_store, tmp_path, monkeypatch):  # noqa: F811
+def test_unwritable_log_does_not_break_the_call(mcp_store, tmp_path, monkeypatch):
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")
     monkeypatch.setenv("LIVING_LIBRARY_CALL_LOG", str(blocker / "mcp-calls.jsonl"))
     assert search_memory("recipe")
 
 
-def test_log_queries_off_records_a_hash(mcp_store, call_log, monkeypatch):  # noqa: F811
+def test_log_queries_off_records_a_hash(mcp_store, call_log, monkeypatch):
     monkeypatch.setenv("LIVING_LIBRARY_LOG_QUERIES", "0")
     search_memory("recipe")
     (ln,) = lines(call_log)
     assert ln["args"]["query"].startswith("sha256:") and "recipe" not in json.dumps(ln)
 
 
-def test_context_is_capped(mcp_store):  # noqa: F811
+def test_context_is_capped(mcp_store):
     conv_id = search_memory("recipe")[0]["id"]
     full = get_conversation_context(conv_id, max_chars=100_000)
     assert full["truncated"] is False
