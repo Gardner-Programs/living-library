@@ -199,6 +199,32 @@ def ensure_embedder_identity(conn: sqlite3.Connection, vector: list[float]) -> N
         )
 
 
+def store_sections(conn: sqlite3.Connection, conv_id: int, full_log: str, summarize_fn) -> int:
+    """Rebuild a conversation's turns, sections and section vectors from its transcript.
+
+    Each section's text (not its summary) is embedded, since sections are sized to
+    fit the embedding model. Vectors of sections whose text is unchanged since the
+    last save are reused, so re-saving a growing session only embeds new sections.
+    Returns the number of sections written.
+    """
+    messages = parse_messages(full_log)
+    chunks = build_chunks(full_log, summarize_fn)
+    reusable = db.get_chunk_vectors_by_content(conn, conv_id)
+    checked = False
+    for chunk in chunks:
+        vector = reusable.get(chunk["content"])
+        if vector is None:
+            vector = embed(chunk["content"])
+            if not checked:
+                ensure_embedder_identity(conn, vector)
+                checked = True
+        chunk["embedding"] = vector
+    with conn:
+        db.write_messages(conn, conv_id, messages)
+        db.write_message_chunks(conn, conv_id, chunks)
+    return len(chunks)
+
+
 def save_conversation(
     conn: sqlite3.Connection, full_log: str, title: str | None = None, source: str | None = None
 ) -> int:
@@ -235,9 +261,7 @@ def save_conversation(
     conv_id = db.insert_conversation(
         conn, title, full_log, summarizer=SUMMARIZER, summary=summary, source=source
     )
-    messages = parse_messages(full_log)
-    db.replace_messages(conn, conv_id, messages)
-    db.replace_message_chunks(conn, conv_id, build_chunks(full_log, summarize))
+    store_sections(conn, conv_id, full_log, summarize)
     for tag in tags:
         tag_id = db.get_or_create_tag(conn, tag)
         db.link_conversation_tag(conn, conv_id, tag_id)
@@ -329,9 +353,7 @@ def save_session(
         source=source,
         thread_id=thread_id,
     )
-    messages = parse_messages(full_log)
-    db.replace_messages(conn, conv_id, messages)
-    db.replace_message_chunks(conn, conv_id, build_chunks(full_log, summarize))
+    store_sections(conn, conv_id, full_log, summarize)
     for tag in tags:
         tag_id = db.get_or_create_tag(conn, tag)
         db.link_conversation_tag(conn, conv_id, tag_id)
