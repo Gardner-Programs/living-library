@@ -18,6 +18,7 @@ from mcp.server.mcpserver import MCPServer
 from living_library import db
 from living_library.context import build_context
 from living_library.search import search
+from living_library.sections import read_sections as _read_sections
 
 mcp = MCPServer("Living Library")
 
@@ -27,9 +28,15 @@ def search_memory(query: str, limit: int = 5) -> list[dict]:
     """Search the user's stored past conversations and return the best matches.
 
     Use this to recall earlier conversations by topic or wording, including when
-    the user phrases things differently than they did originally. Returns ranked
-    lightweight rows (id, title, summary) only, cheapest first to scan; pass an
-    id to get_conversation to read the full transcript of a promising match.
+    the user phrases things differently, or the topic came up only deep inside a
+    long session. Returns ranked lightweight rows (id, title, summary). When a
+    specific section matched, a row also has chunk_id, a ~200-char snippet
+    (keyword matches in [brackets]) and position/of (section 14 of 52).
+
+    Recommended flow: search_memory, then read_sections(chunk_id) on the best hit
+    to read just that part, then scroll with read_sections(older_id or newer_id)
+    if you need more. Use get_conversation (the whole transcript) only as a last
+    resort; long sessions are very large.
     """
     conn = db.connect()
     try:
@@ -57,8 +64,30 @@ def get_conversation(conv_id: int) -> dict:
 
 
 @mcp.tool()
+def read_sections(chunk_id: int, older: int = 0, newer: int = 0, max_chars: int = 4000) -> dict:
+    """Read one section of a stored conversation plus nearby sections, oldest first.
+
+    chunk_id comes from a search_memory result (or a cursor from a previous call).
+    older/newer: how many neighbouring sections to include on each side.
+    Returns sections (id, position, role, model, content), of (total sections),
+    and cursors older_id/newer_id (null at either end): keep scrolling with
+    read_sections(older_id, older=2) or read_sections(newer_id, newer=2), with no
+    gaps or repeats. max_chars caps the reply by dropping the farthest neighbours
+    first, never the requested section; truncated is true when that happened.
+    """
+    conn = db.connect()
+    try:
+        result = _read_sections(conn, chunk_id, older, newer, max_chars)
+        if result is None:
+            raise ValueError("No section by that id found.")
+        return result
+    finally:
+        conn.close()
+
+
+@mcp.tool()
 def get_message(message_id: int) -> dict:
-    """Retrieve a specific full turn chunk by id after reading a context brief."""
+    """Retrieve one full section by id (same ids as read_sections and older_chunk_ids)."""
     conn = db.connect()
     try:
         row = db.get_message_chunk(conn, message_id)

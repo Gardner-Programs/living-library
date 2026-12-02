@@ -143,3 +143,14 @@ def test_context_and_message_endpoints_retrieve_older_turn(client):
 def test_post_without_full_log_returns_422(client):
     r = client.post("/conversations", json={})
     assert r.status_code == 422
+
+
+def test_search_hit_points_at_a_section_and_sections_endpoint_scrolls(client):
+    transcript = "\n".join(f"User: turn {i} mentions marker{i} briefly here" for i in range(5))
+    client.post("/conversations", json={"full_log": transcript, "title": "Markers"})
+
+    hit = client.get("/search", params={"query": "marker2"}).json()[0]
+    assert hit["position"] == 3 and hit["of"] == 5
+    page = client.get(f"/sections/{hit['chunk_id']}", params={"older": 1, "newer": 1}).json()
+    assert [s["position"] for s in page["sections"]] == [2, 3, 4]
+    assert client.get("/sections/999999").status_code == 404

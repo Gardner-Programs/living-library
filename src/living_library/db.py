@@ -285,14 +285,26 @@ def write_message_chunks(
     """Replace a conversation's sections without committing (caller owns the transaction).
 
     Each chunk dict has ``turn_index``, ``summary`` and ``content``, and
-    optionally ``part`` (default 0), ``role`` and ``model``.
+    optionally ``part`` (default 0), ``role``, ``model`` and ``embedding`` (a
+    vector for chunk_vectors, as a list of floats or serialized float32 bytes).
+    The old sections' vectors are removed here because vec0 tables have no
+    foreign keys to cascade from.
     """
+    old_ids = [
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM message_chunks WHERE conversation_id = ?", (conversation_id,)
+        )
+    ]
+    if old_ids:
+        conn.executemany("DELETE FROM chunk_vectors WHERE chunk_id = ?", [(i,) for i in old_ids])
     conn.execute("DELETE FROM message_chunks WHERE conversation_id = ?", (conversation_id,))
-    conn.executemany(
-        """INSERT INTO message_chunks
-            (conversation_id, turn_index, part, role, model, summary, content)
-        VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        [
+    for row in chunks:
+        chunk_id = conn.execute(
+            """INSERT INTO message_chunks
+                (conversation_id, turn_index, part, role, model, summary, content)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            RETURNING id""",
             (
                 conversation_id,
                 row["turn_index"],
@@ -301,10 +313,108 @@ def write_message_chunks(
                 row.get("model"),
                 row["summary"],
                 row["content"],
+            ),
+        ).fetchone()[0]
+        vector = row.get("embedding")
+        if vector is not None:
+            if not isinstance(vector, bytes):
+                vector = sqlite_vec.serialize_float32(vector)
+            conn.execute(
+                "INSERT INTO chunk_vectors (chunk_id, embedding) VALUES (?, ?)",
+                (chunk_id, vector),
             )
-            for row in chunks
-        ],
-    )
+
+
+def get_sections_by_content(
+    conn: sqlite3.Connection, conversation_id: int
+) -> dict[str, tuple[str, bytes | None]]:
+    """Map each stored section's text to its (summary, serialized vector or None).
+
+    A live session is re-saved every turn, but most of its sections don't change;
+    reusing their summaries and vectors means only new sections cost anything.
+    """
+    rows = conn.execute(
+        """SELECT mc.content, mc.summary, cv.embedding
+        FROM message_chunks mc LEFT JOIN chunk_vectors cv ON cv.chunk_id = mc.id
+        WHERE mc.conversation_id = ?""",
+        (conversation_id,),
+    ).fetchall()
+    return {row["content"]: (row["summary"], row["embedding"]) for row in rows}
+
+
+def list_sections(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
+    """Return a conversation's sections in reading order (turn, then window part)."""
+    return conn.execute(
+        """SELECT id, conversation_id, turn_index, part, role, model, summary, content
+        FROM message_chunks WHERE conversation_id = ?
+        ORDER BY turn_index, part""",
+        (conversation_id,),
+    ).fetchall()
+
+
+def section_position(conn: sqlite3.Connection, chunk_id: int) -> tuple[int, int] | None:
+    """Return (1-based position, total sections) of a section in its conversation."""
+    row = conn.execute(
+        """SELECT
+            (SELECT count(*) FROM message_chunks o
+             WHERE o.conversation_id = c.conversation_id
+               AND (o.turn_index < c.turn_index
+                    OR (o.turn_index = c.turn_index AND o.part <= c.part))) AS position,
+            (SELECT count(*) FROM message_chunks o
+             WHERE o.conversation_id = c.conversation_id) AS total
+        FROM message_chunks c WHERE c.id = ?""",
+        (chunk_id,),
+    ).fetchone()
+    return (row["position"], row["total"]) if row else None
+
+
+def search_chunks_fts(conn: sqlite3.Connection, query: str, limit: int = 100) -> list[sqlite3.Row]:
+    """Keyword search over section summaries and full text, best match first.
+
+    Returns rows of (chunk_id, conversation_id, snippet); the snippet is a short
+    excerpt around the matched terms, with matches wrapped in ``[`` and ``]``.
+    """
+    sanitized = _sanitize_fts_query(query)
+    if not sanitized:
+        return []
+    return conn.execute(
+        """SELECT chunks_fts.rowid AS chunk_id, mc.conversation_id,
+                  snippet(chunks_fts, 1, '[', ']', '...', 24) AS snippet
+        FROM chunks_fts JOIN message_chunks mc ON mc.id = chunks_fts.rowid
+        WHERE chunks_fts MATCH ?
+        ORDER BY rank
+        LIMIT ?""",
+        (sanitized, limit),
+    ).fetchall()
+
+
+def search_chunk_vectors(
+    conn: sqlite3.Connection, query_vector: list[float], limit: int = 100
+) -> list[sqlite3.Row]:
+    """Nearest sections to a query vector: rows of (chunk_id, conversation_id, distance)."""
+    return conn.execute(
+        """SELECT knn.chunk_id, mc.conversation_id, knn.distance
+        FROM (SELECT chunk_id, distance FROM chunk_vectors
+              WHERE embedding MATCH ? AND k = ?) AS knn
+        JOIN message_chunks mc ON mc.id = knn.chunk_id
+        ORDER BY knn.distance""",
+        (sqlite_vec.serialize_float32(query_vector), limit),
+    ).fetchall()
+
+
+def list_all_section_texts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return (id, content) for every section, for a full re-embed."""
+    return conn.execute("SELECT id, content FROM message_chunks ORDER BY id").fetchall()
+
+
+def conversations_missing_section_vectors(conn: sqlite3.Connection) -> set[int]:
+    """Ids of conversations with at least one section that has no vector."""
+    with_vectors = {row[0] for row in conn.execute("SELECT chunk_id FROM chunk_vectors")}
+    return {
+        row["conversation_id"]
+        for row in conn.execute("SELECT id, conversation_id FROM message_chunks")
+        if row["id"] not in with_vectors
+    }
 
 
 def replace_message_chunks(
@@ -561,6 +671,7 @@ def search_fts(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[sql
         """SELECT rowid AS id, title, summary
             FROM conversations_fts
             WHERE conversations_fts MATCH ?
+            ORDER BY rank
             LIMIT ?""",
         (sanitized, limit),
     ).fetchall()
@@ -739,6 +850,7 @@ def replace_all_vectors(
     vectors: dict[int, list[float]],
     dim: int,
     meta: dict[str, str] | None = None,
+    chunk_vectors: dict[int, list[float]] | None = None,
 ) -> None:
     """Atomically swap the whole vector table for a freshly built one.
 
@@ -769,9 +881,25 @@ def replace_all_vectors(
         If any vector's length differs from ``dim``.
     """
     dim = int(dim)
+    chunk_vectors = chunk_vectors or {}
     bad = [cid for cid, vec in vectors.items() if len(vec) != dim]
     if bad:
         raise ValueError(f"Vectors for ids {bad[:5]} do not have dimension {dim}")
+    bad = [cid for cid, vec in chunk_vectors.items() if len(vec) != dim]
+    if bad:
+        raise ValueError(f"Section vectors for ids {bad[:5]} do not have dimension {dim}")
+    # Section vectors share the store's one embedding model, so they move with it.
+    conn.execute("DROP TABLE IF EXISTS chunk_vectors")
+    conn.execute(
+        f"""CREATE VIRTUAL TABLE chunk_vectors USING vec0(
+            chunk_id INTEGER PRIMARY KEY,
+            embedding FLOAT[{dim}]
+        )"""
+    )
+    conn.executemany(
+        "INSERT INTO chunk_vectors (chunk_id, embedding) VALUES (?, ?)",
+        [(cid, sqlite_vec.serialize_float32(vec)) for cid, vec in chunk_vectors.items()],
+    )
     conn.execute("DROP TABLE IF EXISTS summary_vectors")
     conn.execute(
         f"""CREATE VIRTUAL TABLE summary_vectors USING vec0(

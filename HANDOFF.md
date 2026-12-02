@@ -78,6 +78,15 @@ endpoints plus MCP `get_conversation_context` / `get_message` expose the brief,
 recent full turns, older summary pointers, and on-demand exact chunk retrieval.
 See README and `docs/DESIGN.md` for the behavior.
 
+**Deep search and setup (Dec 2026, branches ll/setup-fixes -> ll/chunk-windowing -> ll/chunk-search -> ll/search-eval):**
+`.env` is loaded at import (never overriding set variables) and a relative DB path resolves
+against the repo root. `import claude-code <folder>` backfills sessions. Turns over 1,200 chars
+are windowed into ~1,000-char sections with 150 overlap (`message_chunks.part`); `init_db` now
+applies migrations (4: part/role/model, 5: `chunks_fts` + `chunk_vectors`). Search fuses
+conversation FTS/vectors with section FTS/vectors; hits carry `chunk_id`/`snippet`/`position`/`of`,
+and `read_sections` scrolls with cursors. `rechunk` backfills sections and their vectors. `eval`
+reports recall@k; private queries live outside the repo (`~/.akashic/eval-queries.local.json`).
+
 ## Conventions
 
 - **Attribution:** commits through PR #26 carry none. From 2026-11-21 commits end with `Co-Authored-By: Claude` and PR bodies with the Claude Code footer (the user's call). Ship via feature branch (in a worktree) -> PR -> CI green -> squash merge.

@@ -27,9 +27,7 @@ from living_library.adapters import (
     claude_transcript_to_log,
     gemini_export,
 )
-from living_library.chunking import build_chunks
 from living_library.ingest import save_conversation, save_session
-from living_library.messages import parse_messages
 from living_library.search import search
 from living_library.settings import env
 
@@ -172,10 +170,10 @@ def cmd_claude_hook(args):
         and event != "SessionEnd"
         and (conversation_id := db.update_session_log(conn, session_id, full_log)) is not None
     ):
+        from living_library.ingest import store_sections
         from living_library.summarizers import _extractive
 
-        db.replace_messages(conn, conversation_id, parse_messages(full_log))
-        db.replace_message_chunks(conn, conversation_id, build_chunks(full_log, _extractive))
+        store_sections(conn, conversation_id, full_log, _extractive)
         return
     from living_library.summarizers import SUMMARIZER, _extractive, summarize
 
@@ -297,6 +295,9 @@ def cmd_search(args):
     for result in results:
         print(f"[{result['id']}] {result['title']}")
         print(f"{result['summary']}")
+        if result.get("chunk_id") is not None:
+            where = f"section {result['position']} of {result['of']}, id {result['chunk_id']}"
+            print(f"  > {result['snippet']}  ({where})")
 
 
 def _utf8_console() -> None:

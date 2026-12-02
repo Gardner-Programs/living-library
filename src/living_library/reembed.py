@@ -28,6 +28,17 @@ def _embed_all(rows, cache: dict[str, list[float]]) -> dict[int, list[float]]:
     return vectors
 
 
+def _embed_sections(rows, cache: dict[str, list[float]]) -> dict[int, list[float]]:
+    """Embed each section's text, reusing vectors already computed for that text."""
+    vectors = {}
+    for row in rows:
+        text = row["content"]
+        if text not in cache:
+            cache[text] = embed(text)
+        vectors[row["id"]] = cache[text]
+    return vectors
+
+
 def plan_reembed(conn: sqlite3.Connection) -> dict:
     """Describe what a re-embed would do, without changing anything.
 
@@ -39,13 +50,15 @@ def plan_reembed(conn: sqlite3.Connection) -> dict:
     Returns
     -------
     dict
-        ``count`` (conversations to embed), ``old_model`` and ``old_dim`` (the
-        stored identity, None if unstamped), ``new_model`` (the active model),
+        ``count`` (conversations to embed), ``sections`` (sections to embed),
+        ``old_model`` and ``old_dim`` (the stored identity, None if unstamped),
+        ``new_model`` (the active model),
         and ``cost`` in dollars.
     """
     old_dim = db.get_meta(conn, "embedding_dim")
     return {
         "count": len(db.list_summaries(conn)),
+        "sections": len(db.list_all_section_texts(conn)),
         "old_model": db.get_meta(conn, "embedding_model"),
         "old_dim": int(old_dim) if old_dim else None,
         "new_model": MODEL_NAME,
@@ -77,21 +90,30 @@ def reembed_store(conn: sqlite3.Connection) -> dict:
     backup_path = db.backup(conn, "pre-reembed")
     cache: dict[str, list[float]] = {}
     _embed_all(db.list_summaries(conn), cache)
+    _embed_sections(db.list_all_section_texts(conn), cache)
 
     conn.execute("BEGIN IMMEDIATE")
     try:
         # Catch anything saved or re-summarized during the bulk pass; only new
         # summary texts miss the cache, so this is cheap.
         vectors = _embed_all(db.list_summaries(conn), cache)
+        section_vectors = _embed_sections(db.list_all_section_texts(conn), cache)
         dim = len(next(iter(vectors.values()))) if vectors else len(embed(""))
         db.replace_all_vectors(
             conn,
             vectors,
             dim,
             meta={"embedding_model": MODEL_NAME, "embedding_dim": str(dim)},
+            chunk_vectors=section_vectors,
         )
         conn.commit()
     except BaseException:
         conn.rollback()
         raise
-    return {"count": len(vectors), "model": MODEL_NAME, "dim": dim, "backup": backup_path}
+    return {
+        "count": len(vectors),
+        "sections": len(section_vectors),
+        "model": MODEL_NAME,
+        "dim": dim,
+        "backup": backup_path,
+    }

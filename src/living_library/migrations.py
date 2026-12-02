@@ -62,11 +62,57 @@ def migration_4(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE message_chunks_v4 RENAME TO message_chunks")
 
 
+CHUNK_SEARCH_STATEMENTS = (
+    """CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+        summary,
+        content,
+        content = 'message_chunks',
+        content_rowid = 'id'
+    )""",
+    """CREATE TRIGGER IF NOT EXISTS message_chunks_ai AFTER INSERT ON message_chunks BEGIN
+        INSERT INTO chunks_fts(rowid, summary, content) VALUES (new.id, new.summary, new.content);
+    END""",
+    """CREATE TRIGGER IF NOT EXISTS message_chunks_ad AFTER DELETE ON message_chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, summary, content)
+        VALUES ('delete', old.id, old.summary, old.content);
+    END""",
+    """CREATE TRIGGER IF NOT EXISTS message_chunks_au AFTER UPDATE ON message_chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, summary, content)
+        VALUES ('delete', old.id, old.summary, old.content);
+        INSERT INTO chunks_fts(rowid, summary, content) VALUES (new.id, new.summary, new.content);
+    END""",
+)
+
+
+def migration_5(conn: sqlite3.Connection) -> None:
+    """Index sections for search: keyword (FTS5 over summary and content) and vectors.
+
+    The vector table uses the store's recorded embedding dimension, so a store
+    that was re-embedded onto another model gets matching section vectors.
+    Section vectors start empty; ``rechunk`` fills them.
+    """
+    for statement in CHUNK_SEARCH_STATEMENTS:
+        conn.execute(statement)
+    conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')")
+    dim = 384
+    if _table_exists(conn, "store_meta"):
+        row = conn.execute("SELECT value FROM store_meta WHERE key = 'embedding_dim'").fetchone()
+        if row:
+            dim = int(row[0])
+    conn.execute(
+        f"""CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(
+            chunk_id INTEGER PRIMARY KEY,
+            embedding FLOAT[{dim}]
+        )"""
+    )
+
+
 MIGRATIONS = (
     (1, migration_1),
     (2, migration_2),
     (3, migration_3),
     (4, migration_4),
+    (5, migration_5),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 
@@ -90,6 +136,8 @@ def infer_version(conn: sqlite3.Connection) -> int | None:
     """
     if not _table_exists(conn, "conversations"):
         return None
+    if _table_exists(conn, "chunks_fts"):
+        return 5
     if _table_exists(conn, "message_chunks"):
         return 4 if "part" in _columns(conn, "message_chunks") else 3
     columns = _columns(conn, "conversations")

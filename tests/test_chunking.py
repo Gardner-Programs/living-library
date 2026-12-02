@@ -164,14 +164,17 @@ def _insert_unchunked(conn, log):
     return db.insert_conversation(conn, "t", log)
 
 
-def test_rechunk_missing_fills_unchunked_and_oversized_only(db_conn):
+def test_rechunk_missing_fills_unchunked_and_oversized_only(db_conn, monkeypatch):
+    monkeypatch.setattr("living_library.rechunk.embed", lambda text: [0.1] * 384)
     plain = _insert_unchunked(db_conn, "User: a question here\nAssistant: an answer")
     big = _insert_unchunked(db_conn, "User: q\nAssistant: " + words(600))
     db.replace_message_chunks(
         db_conn, big, [{"turn_index": 0, "summary": "s", "content": words(600)}]
     )
     good = _insert_unchunked(db_conn, "User: fine")
-    db.replace_message_chunks(db_conn, good, [{"turn_index": 0, "summary": "s", "content": "x"}])
+    db.replace_message_chunks(
+        db_conn, good, [{"turn_index": 0, "summary": "s", "content": "x", "embedding": [0.1] * 384}]
+    )
 
     assert plan_rechunk(db_conn)["count"] == 2
     result = rechunk_store(db_conn, summarize=short_summary)
@@ -201,6 +204,7 @@ def test_cli_rechunk_with_yes(tmp_path, monkeypatch, capsys):
     _insert_unchunked(conn, "User: something worth keeping\nAssistant: noted")
     conn.close()
     monkeypatch.setattr("living_library.summarizers.SUMMARIZER", "extractive")
+    monkeypatch.setattr("living_library.rechunk.embed", lambda text: [0.1] * 384)
     monkeypatch.setattr(sys, "argv", ["living_library", "rechunk", "--yes"])
     cli.main()
     assert "Rechunked 1 conversations into 2 sections" in capsys.readouterr().out

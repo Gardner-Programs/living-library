@@ -154,12 +154,30 @@ Re-embed, retitle, and resummarize keep the newest five snapshots per operation
 by default. Set `LIVING_LIBRARY_BACKUP_RETENTION` to a positive integer to change this;
 older snapshots with that operation's label are removed after each new backup.
 
+### Search
+
+`search` uses four rankings: keyword (FTS5) and
+semantic (vector) search over conversation titles and summaries, plus the same
+two over sections. Reciprocal Rank Fusion merges the two keyword lists and the
+two semantic lists, then keyword against semantic, so an exact rare-word hit is
+not outvoted by conversations that are only loosely similar in both vector
+lists. Section keyword search covers each section's full text, and
+section vectors embed the section text itself (sections are sized to fit the
+model). Section hits collapse to their conversation, best rank first. REST:
+`GET /search?query=...` adds the optional `chunk_id`, `snippet`, `position` and
+`of`, and `GET /sections/{chunk_id}?older=1&newer=1&max_chars=4000` scrolls.
+
+Saving embeds new sections only: on each re-save of a growing session, sections
+whose text is unchanged keep their summary and vector.
+
 ### Rebuilding sections
 
 Conversations saved before sections existed, or before long turns were split,
 can be rebuilt from their transcripts. `rechunk` (or `rechunk --missing`)
-selects conversations with no sections or with oversized ones; `--all` rebuilds
-every conversation. Like `resummarize`, it backs up the database first:
+selects conversations with no sections, oversized ones, or sections without
+vectors (every conversation, right after upgrading to section search); `--all`
+rebuilds every conversation. A store of about 800 conversations (50,000
+sections) takes roughly half an hour on a laptop CPU. Like `resummarize`, it backs up the database first:
 
 ```bash
 python -m living_library.cli rechunk --yes
@@ -203,11 +221,17 @@ curl localhost:8000/conversations/1
 ### MCP server
 
 Exposes the read side of the store as MCP tools, so any MCP-capable model can
-recall your stored conversations directly. Start with `search_memory`, then use
-`get_conversation_context` for a brief, older-turn summaries and a bounded
-window of recent full turns. If an older summary is not enough, pass its chunk
-id to `get_message` for the exact turn text. `get_conversation` remains
-available when the entire transcript is needed. Saving stays on the CLI and
+recall your stored conversations directly. Start with `search_memory`. Search
+ranks whole conversations and their sections together, so a topic that came up
+once, deep inside a long session, is still found. When a section matched, the
+hit carries `chunk_id`, a ~200-character `snippet` (keyword matches in
+`[brackets]`) and `position`/`of` (section 14 of 52). Read just that part with
+`read_sections(chunk_id, older=1, newer=1)`, then scroll with the returned
+`older_id`/`newer_id` cursors (null at either end); `max_chars` (default 4,000)
+drops the farthest neighbours first, never the hit, and sets `truncated`.
+`get_conversation_context` gives a brief, older-turn summaries and recent full
+turns; `get_message` returns one section by id. `get_conversation` (the whole
+transcript) is a last resort. Saving stays on the CLI and
 REST API by design: over MCP a model can recall memory, not mutate it.
 
 The server speaks stdio and is normally launched by the MCP client, not by hand.
