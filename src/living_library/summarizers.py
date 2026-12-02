@@ -100,10 +100,64 @@ def _extractive(full_log: str) -> str:
     return " ".join(sentences[i] for i in sorted(selected))
 
 
+MIN_EXTRACTIVE_UNIT_WORDS = 4
+_SKIPPED_ROLES = re.compile(r"^\s*(?:System|Tool)(?:\s+\[model=[^\]]+\])?\s*:", re.IGNORECASE)
+_SPOKEN_ROLES = re.compile(r"^\s*(?:User|Assistant)(?:\s+\[model=[^\]]+\])?\s*:", re.IGNORECASE)
+# Lines that are machinery rather than conversation: harness caveats, command
+# wrappers, stderr dumps, token/cost footers, timestamped log lines, and the
+# role preamble of an agent prompt.
+_BOILERPLATE = re.compile(
+    r"^\s*(?:Caveat:|<[a-z-]+>|</[a-z-]+>|\[stderr\]|Tokens:\s|Warning:\s|Cost:\s"
+    r"|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"
+    r"|You are (?:an?|the) [\w -]{0,40}(?:agent|assistant|engineer|model|bot)\b)",
+    re.IGNORECASE,
+)
+
+
+def _clean_markdown(line: str) -> str:
+    """Drop inline markdown so it doesn't leak into summaries and titles."""
+    line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)  # links and images
+    line = re.sub(r"(\*\*|__|`)", "", line)
+    line = re.sub(r"(?<!\w)\*(?=\S)|(?<=\S)\*(?!\w)", "", line)  # *emphasis*
+    return line
+
+
+def _prose_lines(full_log: str) -> list[str]:
+    """Lines worth summarizing: no code blocks, system/tool turns or boilerplate."""
+    lines = []
+    in_fence = False
+    skipping_turn = False
+    for line in full_log.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if _SKIPPED_ROLES.match(line):
+            skipping_turn = True
+            continue
+        if _SPOKEN_ROLES.match(line):
+            skipping_turn = False
+            line = _SPOKEN_ROLES.sub("", line, count=1)
+        if skipping_turn or _BOILERPLATE.match(line):
+            continue
+        lines.append(_clean_markdown(line))
+    return lines
+
+
+def _is_whole_sentence(unit: str) -> bool:
+    """Reject fragments: too few words, or text that starts mid-sentence."""
+    if len(unit.split()) < MIN_EXTRACTIVE_UNIT_WORDS:
+        return False
+    first = unit[0]
+    return not (first.islower() or first in ",;:)]}.-")
+
+
 def _extractive_units(full_log: str) -> list[str]:
     """Split prose within lines/turns and discard structural fragments."""
     units = []
-    for line in full_log.splitlines():
+    prose = _prose_lines(full_log)
+    for line in prose:
         # Markdown headings are labels for the content that follows, not
         # sentence candidates, even when the heading itself is long.
         if re.match(r"^\s*#{1,6}\s+", line):
@@ -114,13 +168,13 @@ def _extractive_units(full_log: str) -> list[str]:
         line = re.sub(r"^\s*#+\s*", "", line)
         for unit in re.split(r"(?<=[.?!])\s+", line.strip()):
             unit = unit.strip()
-            if len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS:
+            if len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS and _is_whole_sentence(unit):
                 units.append(unit)
     if not units:
         # Keep short, meaningful inputs usable, while punctuation-only labels
         # and markers still disappear.
         fragments = []
-        for line in full_log.splitlines():
+        for line in prose:
             if not line.strip() or re.match(r"^\s*#{1,6}\s+", line):
                 continue
             line = re.sub(r"^\s*(?:User|Assistant)\s*:\s*", "", line.strip(), flags=re.IGNORECASE)
