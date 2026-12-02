@@ -156,9 +156,12 @@ older snapshots with that operation's label are removed after each new backup.
 
 ### Search
 
-`search` fuses four rankings with Reciprocal Rank Fusion: keyword (FTS5) and
+`search` uses four rankings: keyword (FTS5) and
 semantic (vector) search over conversation titles and summaries, plus the same
-two over sections. Section keyword search covers each section's full text, and
+two over sections. Reciprocal Rank Fusion merges the two keyword lists and the
+two semantic lists, then keyword against semantic, so an exact rare-word hit is
+not outvoted by conversations that are only loosely similar in both vector
+lists. Section keyword search covers each section's full text, and
 section vectors embed the section text itself (sections are sized to fit the
 model). Section hits collapse to their conversation, best rank first. REST:
 `GET /search?query=...` adds the optional `chunk_id`, `snippet`, `position` and

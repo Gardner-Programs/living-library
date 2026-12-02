@@ -198,3 +198,28 @@ def test_chunk_vectors_follow_the_recorded_dimension_on_migration(tmp_path):
             (sqlite_vec.serialize_float32([0.1] * 384),),
         )
     conn.close()
+
+
+def test_exact_keyword_hit_beats_conversations_only_near_in_both_vector_lists(
+    db_conn, mock_embed, monkeypatch
+):
+    ids = [db.insert_conversation(db_conn, f"c{i}", "x", summary="s") for i in range(8)]
+    keyword_only, near_everywhere = ids[0], ids[1:]
+
+    monkeypatch.setattr(db, "search_fts", lambda *a: [])
+    monkeypatch.setattr(
+        db,
+        "search_chunks_fts",
+        lambda *a: [{"chunk_id": 1, "conversation_id": keyword_only, "snippet": "[word]"}],
+    )
+    monkeypatch.setattr(
+        db, "search_vectors", lambda *a: [{"conversation_id": i} for i in near_everywhere]
+    )
+    monkeypatch.setattr(
+        db,
+        "search_chunk_vectors",
+        lambda *a: [{"chunk_id": 100 + i, "conversation_id": i} for i in near_everywhere],
+    )
+    monkeypatch.setattr(db, "section_position", lambda *a: (1, 1))
+
+    assert search(db_conn, "word", 5)[0]["id"] == keyword_only
