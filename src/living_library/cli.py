@@ -26,6 +26,7 @@ from living_library.adapters import (
     claude_transcript_to_log,
     gemini_export,
 )
+from living_library.chunking import build_chunks
 from living_library.ingest import save_conversation, save_session
 from living_library.messages import parse_messages
 from living_library.search import search
@@ -167,14 +168,10 @@ def cmd_claude_hook(args):
         and event != "SessionEnd"
         and (conversation_id := db.update_session_log(conn, session_id, full_log)) is not None
     ):
-        messages = parse_messages(full_log)
-        db.replace_messages(conn, conversation_id, messages)
         from living_library.summarizers import _extractive
 
-        chunks = [
-            {**message, "summary": _extractive(message["content"] or "")} for message in messages
-        ]
-        db.replace_message_chunks(conn, conversation_id, chunks)
+        db.replace_messages(conn, conversation_id, parse_messages(full_log))
+        db.replace_message_chunks(conn, conversation_id, build_chunks(full_log, _extractive))
         return
     from living_library.summarizers import SUMMARIZER, _extractive, summarize
 

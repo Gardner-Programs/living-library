@@ -59,13 +59,62 @@ def init_db(db_path: str = DB_PATH) -> None:
     db_path : str, optional
         Path to the SQLite database file (default LIVING_LIBRARY_DB_PATH).
     """
+    from living_library.migrations import LATEST_VERSION, MIGRATIONS, infer_version
+
     schema = SCHEMA_PATH.read_text()
     conn = connect(db_path)
     try:
+        stored = get_meta(conn, "schema_version") if _has_meta_table(conn) else None
+        if stored is None:
+            version = infer_version(conn)
+        else:
+            try:
+                version = int(stored)
+            except ValueError:
+                raise RuntimeError(f"Invalid schema_version {stored!r} in store_meta") from None
+        if version is not None and version > LATEST_VERSION:
+            raise RuntimeError(
+                f"This store is at schema version {version}, newer than this release "
+                f"supports ({LATEST_VERSION}). Upgrade Living Library."
+            )
+        # Each migration commits with its version bump, so a failure leaves the
+        # store at the last good version.
+        for number, migrate in MIGRATIONS:
+            if version is not None and number > version:
+                # Explicit BEGIN: Python's sqlite3 does not open a transaction for DDL.
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    migrate(conn)
+                    _ensure_meta_table(conn)
+                    conn.execute(
+                        """INSERT INTO store_meta (key, value) VALUES ('schema_version', ?)
+                        ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+                        (str(number),),
+                    )
+                    conn.commit()
+                except BaseException:
+                    conn.rollback()
+                    raise
         with conn:
             conn.executescript(schema)
+        set_meta(conn, "schema_version", str(LATEST_VERSION))
     finally:
         conn.close()
+
+
+def _has_meta_table(conn: sqlite3.Connection) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_meta'"
+        ).fetchone()
+        is not None
+    )
+
+
+def _ensure_meta_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"
+    )
 
 
 def insert_conversation(
@@ -173,18 +222,23 @@ def upsert_conversation(
     return row["id"]
 
 
+def write_messages(conn: sqlite3.Connection, conversation_id: int, messages: list[dict]) -> None:
+    """Replace a conversation's structured turns without committing."""
+    conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+    conn.executemany(
+        """INSERT INTO messages (conversation_id, turn_index, role, content, model)
+        VALUES (?, ?, ?, ?, ?)""",
+        [
+            (conversation_id, index, row["role"], row["content"], row["model"])
+            for index, row in enumerate(messages)
+        ],
+    )
+
+
 def replace_messages(conn: sqlite3.Connection, conversation_id: int, messages: list[dict]) -> None:
     """Replace the structured turns derived from a conversation's full_log."""
     with conn:
-        conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
-        conn.executemany(
-            """INSERT INTO messages (conversation_id, turn_index, role, content, model)
-            VALUES (?, ?, ?, ?, ?)""",
-            [
-                (conversation_id, index, row["role"], row["content"], row["model"])
-                for index, row in enumerate(messages)
-            ],
-        )
+        write_messages(conn, conversation_id, messages)
 
 
 def get_messages(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
@@ -197,7 +251,11 @@ def get_messages(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3
 
 
 def get_messages_with_chunks(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
-    """Return structured turns with their retrievable chunk summaries in order."""
+    """Return structured turns in order, each with its first section's id and summary.
+
+    A long turn is stored as several sections (parts); the turn points at part 0,
+    and the rest are reached by scrolling from it.
+    """
     return conn.execute(
         """SELECT messages.turn_index, messages.role, messages.content, messages.model,
                   message_chunks.id AS chunk_id, message_chunks.summary AS chunk_summary
@@ -205,34 +263,77 @@ def get_messages_with_chunks(conn: sqlite3.Connection, conversation_id: int) -> 
            LEFT JOIN message_chunks
              ON message_chunks.conversation_id = messages.conversation_id
             AND message_chunks.turn_index = messages.turn_index
+            AND message_chunks.part = 0
            WHERE messages.conversation_id = ?
            ORDER BY messages.turn_index""",
         (conversation_id,),
     ).fetchall()
 
 
-def replace_message_chunks(
-    conn: sqlite3.Connection, conversation_id: int, messages: list[dict]
+def write_message_chunks(
+    conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]
 ) -> None:
-    """Replace per-turn text and summaries derived from the canonical transcript."""
+    """Replace a conversation's sections without committing (caller owns the transaction).
+
+    Each chunk dict has ``turn_index``, ``summary`` and ``content``, and
+    optionally ``part`` (default 0), ``role`` and ``model``.
+    """
+    conn.execute("DELETE FROM message_chunks WHERE conversation_id = ?", (conversation_id,))
+    conn.executemany(
+        """INSERT INTO message_chunks
+            (conversation_id, turn_index, part, role, model, summary, content)
+        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        [
+            (
+                conversation_id,
+                row["turn_index"],
+                row.get("part", 0),
+                row.get("role"),
+                row.get("model"),
+                row["summary"],
+                row["content"],
+            )
+            for row in chunks
+        ],
+    )
+
+
+def replace_message_chunks(
+    conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]
+) -> None:
+    """Replace a conversation's sections derived from the canonical transcript."""
     with conn:
-        conn.execute("DELETE FROM message_chunks WHERE conversation_id = ?", (conversation_id,))
-        conn.executemany(
-            "INSERT INTO message_chunks (conversation_id, turn_index, summary, content) "
-            "VALUES (?, ?, ?, ?)",
-            [
-                (conversation_id, i, row["summary"], row["content"])
-                for i, row in enumerate(messages)
-            ],
-        )
+        write_message_chunks(conn, conversation_id, chunks)
 
 
 def get_message_chunk(conn: sqlite3.Connection, message_id: int) -> sqlite3.Row | None:
-    """Return one full message chunk by its stable database id."""
+    """Return one full section by its stable database id."""
     return conn.execute(
-        "SELECT id, conversation_id, turn_index, summary, content FROM message_chunks WHERE id = ?",
+        """SELECT id, conversation_id, turn_index, part, role, model, summary, content
+        FROM message_chunks WHERE id = ?""",
         (message_id,),
     ).fetchone()
+
+
+def list_for_rechunk(
+    conn: sqlite3.Connection, missing_only: bool = True, max_chars: int = 1200
+) -> list[sqlite3.Row]:
+    """Return (id, full_log) rows whose sections need rebuilding, oldest first.
+
+    With ``missing_only`` this selects conversations that have no sections, or
+    any section longer than ``max_chars`` (saved before windowing existed).
+    """
+    where = ""
+    if missing_only:
+        where = """WHERE NOT EXISTS (
+                SELECT 1 FROM message_chunks mc WHERE mc.conversation_id = conversations.id)
+            OR EXISTS (
+                SELECT 1 FROM message_chunks mc
+                WHERE mc.conversation_id = conversations.id AND length(mc.content) > ?)"""
+    params = (max_chars,) if missing_only else ()
+    return conn.execute(
+        f"SELECT id, full_log FROM conversations {where} ORDER BY id", params
+    ).fetchall()
 
 
 def update_session_log(conn: sqlite3.Connection, session_id: str, full_log: str) -> int | None:

@@ -11,6 +11,7 @@ from collections import Counter
 from uuid import uuid4
 
 from living_library import db
+from living_library.chunking import build_chunks
 from living_library.embeddings import MODEL_NAME, embed
 from living_library.messages import parse_messages
 from living_library.summarizers import SUMMARIZER, summarize
@@ -198,16 +199,6 @@ def ensure_embedder_identity(conn: sqlite3.Connection, vector: list[float]) -> N
         )
 
 
-def _summarize_chunks(full_log: str) -> list[dict]:
-    """Summarize each parsed turn using the configured local summarizer."""
-    chunks = parse_messages(full_log)
-    for chunk in chunks:
-        text = chunk["content"] or ""
-        chunk["content"] = text
-        chunk["summary"] = summarize(text)
-    return chunks
-
-
 def save_conversation(
     conn: sqlite3.Connection, full_log: str, title: str | None = None, source: str | None = None
 ) -> int:
@@ -246,7 +237,7 @@ def save_conversation(
     )
     messages = parse_messages(full_log)
     db.replace_messages(conn, conv_id, messages)
-    db.replace_message_chunks(conn, conv_id, _summarize_chunks(full_log))
+    db.replace_message_chunks(conn, conv_id, build_chunks(full_log, summarize))
     for tag in tags:
         tag_id = db.get_or_create_tag(conn, tag)
         db.link_conversation_tag(conn, conv_id, tag_id)
@@ -340,7 +331,7 @@ def save_session(
     )
     messages = parse_messages(full_log)
     db.replace_messages(conn, conv_id, messages)
-    db.replace_message_chunks(conn, conv_id, _summarize_chunks(full_log))
+    db.replace_message_chunks(conn, conv_id, build_chunks(full_log, summarize))
     for tag in tags:
         tag_id = db.get_or_create_tag(conn, tag)
         db.link_conversation_tag(conn, conv_id, tag_id)
