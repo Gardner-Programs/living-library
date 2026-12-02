@@ -88,6 +88,37 @@ BEGIN
     VALUES (new.id, new.title, new.summary);
 END;
 
+-- Keyword search over sections (summary and full text), so a rare word deep in a
+-- long session is found. Kept in sync with message_chunks by the triggers below.
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+    summary,
+    content,
+    content = 'message_chunks',
+    content_rowid = 'id'
+);
+
+CREATE TRIGGER IF NOT EXISTS message_chunks_ai AFTER INSERT ON message_chunks BEGIN
+    INSERT INTO chunks_fts(rowid, summary, content) VALUES (new.id, new.summary, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS message_chunks_ad AFTER DELETE ON message_chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, summary, content)
+    VALUES ('delete', old.id, old.summary, old.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS message_chunks_au AFTER UPDATE ON message_chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, summary, content)
+    VALUES ('delete', old.id, old.summary, old.content);
+    INSERT INTO chunks_fts(rowid, summary, content) VALUES (new.id, new.summary, new.content);
+END;
+
+-- Semantic search over each section's text (not its summary: sections fit the model).
+-- vec0 has no foreign keys, so db.write_message_chunks removes these rows itself.
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors USING vec0(
+    chunk_id INTEGER PRIMARY KEY,
+    embedding FLOAT[384]
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS summary_vectors USING vec0(
     conversation_id INTEGER PRIMARY KEY,
     embedding FLOAT[384]
