@@ -167,6 +167,19 @@ model). Section hits collapse to their conversation, best rank first. REST:
 Saving embeds new sections only: on each re-save of a growing session, sections
 whose text is unchanged keep their summary and vector.
 
+### Measuring search
+
+`eval` runs a list of queries and reports recall@k (was the expected
+conversation in the top k?) and mean reciprocal rank:
+
+```bash
+python -m living_library.cli eval eval/queries.local.json --k 5 --verbose
+```
+
+A query file is a JSON list of `{"query": "...", "expected": [ids], "note": "..."}`.
+Real queries name private conversations, so keep them in `eval/*.local.json`
+(gitignored); `tests/eval/` holds a synthetic set that CI runs.
+
 ### Rebuilding sections
 
 Conversations saved before sections existed, or before long turns were split,
