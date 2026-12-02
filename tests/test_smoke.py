@@ -101,7 +101,8 @@ def test_fuse_rewards_ids_in_multiple_lists():
 
 
 def test_hybrid_search_finds_by_meaning(seeded_conn):
-    c_search = search(seeded_conn, "C sharp")
+    # Ranking among weak neighbours: keep them so the order is observable.
+    c_search = search(seeded_conn, "C sharp", strong_only=False)
     ids = [r["id"] for r in c_search]
     assert ids.index(1) < ids.index(2)
     assert ids.index(3) < ids.index(2)

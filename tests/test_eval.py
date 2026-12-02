@@ -19,6 +19,14 @@ from living_library.search import fuse
 EVAL_DIR = Path(__file__).parent / "eval"
 
 
+@pytest.fixture(autouse=True)
+def synthetic_distance(monkeypatch):
+    """The synthetic corpus is a few short, repetitive sentences, so even true matches
+    sit at L2 distance 1.08-1.21 (nonsense 1.32+). The default cutoff (1.0) is tuned
+    on a real store; widen it for this corpus only."""
+    monkeypatch.setattr("living_library.search.MAX_DISTANCE", 1.25)
+
+
 @pytest.fixture(scope="module")
 def eval_store(tmp_path_factory):
     path = str(tmp_path_factory.mktemp("eval") / "eval.db")
@@ -76,5 +84,5 @@ def test_cli_eval_reports_recall(eval_store, monkeypatch, capsys):
     )
     cli.main()
     out = capsys.readouterr().out
-    assert "recall@5: 1.00 (12/12)" in out
+    assert "recall@5: 1.00 (14/14)" in out
     assert "rank 1" in out

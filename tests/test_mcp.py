@@ -57,7 +57,10 @@ def test_search_memory_returns_lightweight_rows(mcp_store):
     assert isinstance(results, list) and results
     for row in results:
         assert {"id", "title", "summary"} <= set(row)
-        assert set(row) <= {"id", "title", "summary", "chunk_id", "snippet", "position", "of"}
+        assert set(row) <= {
+            *("id", "title", "summary", "chunk_id", "snippet", "position", "of"),
+            *("score", "matched", "weak"),
+        }
         assert "full_log" not in row
 
 

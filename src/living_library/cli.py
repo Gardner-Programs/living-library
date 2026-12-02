@@ -310,7 +310,8 @@ def cmd_search(args):
         print("No matches found")
         return
     for result in results:
-        print(f"[{result['id']}] {result['title']}")
+        flag = " (weak)" if result.get("weak") else ""
+        print(f"[{result['id']}] {result['title']}{flag}")
         print(f"{result['summary']}")
         if result.get("chunk_id") is not None:
             where = f"section {result['position']} of {result['of']}, id {result['chunk_id']}"
@@ -395,6 +396,9 @@ def main() -> None:
         "--exclude-source", action="append", help="drop sources starting with this, e.g. fleet:"
     )
     p_search.add_argument("--since", help="only conversations saved since: 7d, 2w, 12h, a date")
+    p_search.add_argument(
+        "--weak", action="store_true", help="also show weak results with no real match"
+    )
     p_search.set_defaults(func=cmd_search)
 
     p_show = sub.add_parser("show", help="print a full conversation by id")
