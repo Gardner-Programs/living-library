@@ -56,13 +56,21 @@ def test_resave_reuses_vectors_of_unchanged_sections(db_conn, monkeypatch):
         calls.append(text)
         return [0.1] * 384
 
+    summarized = []
     monkeypatch.setattr("living_library.ingest.embed", counting_embed)
+    monkeypatch.setattr(
+        "living_library.ingest.summarize", lambda text: summarized.append(text) or text[:30]
+    )
     log = "User: first question about the store\nAssistant: first answer about the store"
     save_session(db_conn, "s1", log)
     first = len(calls)
     save_session(db_conn, "s1", log + "\nUser: a brand new follow-up question")
-    # One summary embedding plus only the new section.
+    # One summary embedding plus only the new section; old section summaries are kept.
     assert len(calls) - first == 2
+    assert summarized[-2:] == [
+        log + "\nUser: a brand new follow-up question",
+        "a brand new follow-up question",
+    ]
     assert count(db_conn, "chunk_vectors") == count(db_conn, "message_chunks") == 3
 
 

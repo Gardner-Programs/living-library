@@ -11,7 +11,7 @@ from collections import Counter
 from uuid import uuid4
 
 from living_library import db
-from living_library.chunking import build_chunks
+from living_library.chunking import split_sections
 from living_library.embeddings import MODEL_NAME, embed
 from living_library.messages import parse_messages
 from living_library.summarizers import SUMMARIZER, summarize
@@ -203,16 +203,17 @@ def store_sections(conn: sqlite3.Connection, conv_id: int, full_log: str, summar
     """Rebuild a conversation's turns, sections and section vectors from its transcript.
 
     Each section's text (not its summary) is embedded, since sections are sized to
-    fit the embedding model. Vectors of sections whose text is unchanged since the
-    last save are reused, so re-saving a growing session only embeds new sections.
-    Returns the number of sections written.
+    fit the embedding model. Sections whose text is unchanged since the last save
+    keep their summary and vector, so re-saving a growing session only summarizes
+    and embeds the new sections. Returns the number of sections written.
     """
     messages = parse_messages(full_log)
-    chunks = build_chunks(full_log, summarize_fn)
-    reusable = db.get_chunk_vectors_by_content(conn, conv_id)
+    chunks = split_sections(full_log)
+    previous = db.get_sections_by_content(conn, conv_id)
     checked = False
     for chunk in chunks:
-        vector = reusable.get(chunk["content"])
+        summary, vector = previous.get(chunk["content"], (None, None))
+        chunk["summary"] = summary if summary is not None else summarize_fn(chunk["content"])
         if vector is None:
             vector = embed(chunk["content"])
             if not checked:

@@ -325,21 +325,21 @@ def write_message_chunks(
             )
 
 
-def get_chunk_vectors_by_content(
+def get_sections_by_content(
     conn: sqlite3.Connection, conversation_id: int
-) -> dict[str, bytes]:
-    """Map each stored section's text to its serialized vector, for reuse on re-save.
+) -> dict[str, tuple[str, bytes | None]]:
+    """Map each stored section's text to its (summary, serialized vector or None).
 
     A live session is re-saved every turn, but most of its sections don't change;
-    reusing their vectors means only new sections are embedded.
+    reusing their summaries and vectors means only new sections cost anything.
     """
     rows = conn.execute(
-        """SELECT mc.content, cv.embedding
-        FROM message_chunks mc JOIN chunk_vectors cv ON cv.chunk_id = mc.id
+        """SELECT mc.content, mc.summary, cv.embedding
+        FROM message_chunks mc LEFT JOIN chunk_vectors cv ON cv.chunk_id = mc.id
         WHERE mc.conversation_id = ?""",
         (conversation_id,),
     ).fetchall()
-    return {row["content"]: row["embedding"] for row in rows}
+    return {row["content"]: (row["summary"], row["embedding"]) for row in rows}
 
 
 def list_sections(conn: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
