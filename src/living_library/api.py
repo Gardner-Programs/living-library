@@ -22,6 +22,7 @@ from living_library import db
 from living_library.context import build_context
 from living_library.ingest import save_conversation
 from living_library.search import search
+from living_library.sections import read_sections
 
 
 @asynccontextmanager
@@ -70,6 +71,10 @@ class SearchResult(BaseModel):
     id: int
     title: str
     summary: str
+    chunk_id: int | None = None
+    snippet: str | None = None
+    position: int | None = None
+    of: int | None = None
 
 
 class ConversationPreview(BaseModel):
@@ -98,7 +103,7 @@ def save_conversation_endpoint(
     return SavedConversation(id=new_id)
 
 
-@app.get("/search", response_model=list[SearchResult])
+@app.get("/search", response_model=list[SearchResult], response_model_exclude_none=True)
 def search_conversation_endpoint(
     query: str = Query(min_length=1, description="search text"),
     limit: int = 5,
@@ -133,6 +138,21 @@ def get_message_endpoint(message_id: int, conn: sqlite3.Connection = Depends(get
     if row is None:
         raise HTTPException(status_code=404, detail=f"No message with id {message_id}")
     return dict(row)
+
+
+@app.get("/sections/{chunk_id}")
+def read_sections_endpoint(
+    chunk_id: int,
+    older: int = Query(default=0, ge=0, le=50),
+    newer: int = Query(default=0, ge=0, le=50),
+    max_chars: int = Query(default=4000, ge=1),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """Return a section plus nearby sections and scroll cursors (see MCP read_sections)."""
+    result = read_sections(conn, chunk_id, older, newer, max_chars)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No section with id {chunk_id}")
+    return result
 
 
 @app.get("/conversations/{conv_id}/context")
