@@ -47,8 +47,34 @@ SQLite (single local file you own) + `sqlite-vec` for semantic search + a fixed 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+pip install -e .
 cp .env.example .env
 ```
+
+On Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+pip install -e .
+copy .env.example .env
+```
+
+Without activating, call the venv's interpreter directly: `.venv/bin/python` on
+macOS/Linux, `.venv\Scripts\python.exe` on Windows.
+
+Settings are read from the environment, then from a `.env` file in the current
+folder, then from `.env` at the repo root. A variable that is already set always
+wins over the file. A relative `LIVING_LIBRARY_DB_PATH` is resolved against the
+repo root, not the folder you run from, so every command finds the same store.
+`init` and `serve_mcp` print the store path they are using.
+
+On Windows the Hugging Face cache can't make symlinks without Developer Mode and
+warns about it on every model load. Living Library sets
+`HF_HUB_DISABLE_SYMLINKS_WARNING=1` by default to silence that; the cache still
+works. The CLI also writes UTF-8 to the console, so transcripts with emoji or
+non-Latin text print instead of crashing on a cp1252 console.
 
 `requirements.txt` keeps direct dependencies within supported major-version
 ranges. CI runs weekly against the newest releases in those ranges so upstream
@@ -62,7 +88,14 @@ python -m living_library.cli save examples/sqlite_decision.txt --title "Why we c
 python -m living_library.cli search "what database did we pick for local storage"
 python -m living_library.cli show 1
 python -m living_library.cli import claude ~/Downloads/conversations.json
+python -m living_library.cli import claude-code ~/.claude/projects
 ```
+
+`import claude-code` takes a Claude Code transcript folder (or one `.jsonl`
+file) and saves each main session under its session id, the file name. Subagent
+transcripts are skipped. It is safe to re-run: sessions upsert by id, and a
+session whose stored transcript is unchanged is skipped. Use it to backfill
+sessions from before the auto-save hook was enabled.
 
 Batch import provider JSON exports with `import claude`, `import gemini`, or
 `import chatgpt` followed by the export file path. Each non-empty conversation
