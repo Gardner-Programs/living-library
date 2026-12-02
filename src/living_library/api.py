@@ -107,11 +107,16 @@ def save_conversation_endpoint(
 def search_conversation_endpoint(
     query: str = Query(min_length=1, description="search text"),
     limit: int = 5,
+    source: list[str] | None = Query(default=None, description="keep sources starting with"),
+    exclude_source: list[str] | None = Query(default=None, description="drop sources"),
+    since: str | None = Query(default=None, description="7d, 2w, 12h or YYYY-MM-DD"),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     """Hybrid search over stored conversations; return ranked lightweight rows."""
-    rows = search(conn, query, limit)
-    return rows
+    try:
+        return search(conn, query, limit, source, exclude_source, since)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
 
 
 @app.get("/conversations", response_model=list[ConversationPreview])

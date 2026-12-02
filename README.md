@@ -167,6 +167,11 @@ model). Section hits collapse to their conversation, best rank first. REST:
 `GET /search?query=...` adds the optional `chunk_id`, `snippet`, `position` and
 `of`, and `GET /sections/{chunk_id}?older=1&newer=1&max_chars=4000` scrolls.
 
+Filter by source prefix or date: `search "..." --exclude-source fleet: --since 7d`
+(CLI), `source`/`exclude_source`/`since` query parameters (REST), or
+`sources`/`exclude_sources`/`since` on `search_memory` (MCP). `since` takes `12h`,
+`7d`, `2w` or a date; sources match by prefix, so `fleet:` covers every fleet run.
+
 Saving embeds new sections only: on each re-save of a growing session, sections
 whose text is unchanged keep their summary and vector.
 
