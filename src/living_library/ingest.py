@@ -253,6 +253,7 @@ def save_conversation(
     int
         The id of the stored conversation.
     """
+    db.ensure_schema(conn)
     summary = summarize(full_log)
     if not title:
         title = make_title(summary)
@@ -311,6 +312,7 @@ def save_session(
     int
         The id of the stored (inserted or updated) conversation.
     """
+    db.ensure_schema(conn)
     # A complete prior transcript embedded here is strong evidence of continuity.
     # Short snippets are excluded because common greetings are not meaningful proof.
     overlaps = db.find_transcript_overlaps(conn, session_id, full_log)
