@@ -1,4 +1,5 @@
 """Old name: alias of living_library.summarizers."""
+
 import sys
 
 from living_library import summarizers as _module
