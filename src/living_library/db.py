@@ -14,6 +14,7 @@ from living_library.settings import env, resolve_db_path
 
 DB_PATH = resolve_db_path(env("DB_PATH", "data/akashic.db"))
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema.sql"
+BUSY_TIMEOUT_S = float(env("BUSY_TIMEOUT_S", "30"))
 
 
 def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
@@ -38,7 +39,9 @@ def connect(db_path: str = DB_PATH) -> sqlite3.Connection:
         sqlite-vec loaded.
     """
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    # Wait for another writer (the auto-save hook, a backfill, the fleet) instead
+    # of failing at once with "database is locked".
+    conn = sqlite3.connect(db_path, timeout=BUSY_TIMEOUT_S)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     conn.enable_load_extension(True)
@@ -96,6 +99,22 @@ def init_db(db_path: str = DB_PATH) -> None:
         set_meta(conn, "schema_version", str(LATEST_VERSION))
     finally:
         conn.close()
+
+
+def ensure_schema(conn: sqlite3.Connection) -> None:
+    """Migrate the store behind ``conn`` if it is older than this release.
+
+    Writers that only call connect() (the fleet saves through save_session
+    directly) would otherwise write new columns into an old table. A store
+    that is current costs one indexed read.
+    """
+    from living_library.migrations import LATEST_VERSION
+
+    if _has_meta_table(conn) and get_meta(conn, "schema_version") == str(LATEST_VERSION):
+        return
+    db_file = conn.execute("PRAGMA database_list").fetchone()["file"]
+    if db_file:
+        init_db(db_file)
 
 
 def _schema_version(conn: sqlite3.Connection) -> int | None:
@@ -723,6 +742,19 @@ def delete_vector(conn: sqlite3.Connection, conv_id: int) -> None:
             WHERE conversation_id = ?""",
             (conv_id,),
         )
+
+
+def write_vector(conn: sqlite3.Connection, conv_id: int, vector: list[float]) -> None:
+    """Replace a conversation's vector without committing (caller owns the transaction).
+
+    insert_vector and delete_vector each commit, which inside an explicit
+    BEGIN IMMEDIATE would commit the caller's half-finished transaction.
+    """
+    conn.execute("DELETE FROM summary_vectors WHERE conversation_id = ?", (conv_id,))
+    conn.execute(
+        "INSERT INTO summary_vectors (conversation_id, embedding) VALUES (?, ?)",
+        (conv_id, sqlite_vec.serialize_float32(vector)),
+    )
 
 
 def backup(conn: sqlite3.Connection, label: str = "backup") -> Path:

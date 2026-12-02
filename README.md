@@ -330,6 +330,12 @@ Notes:
   run sees the full transcript, a skipped session is saved on a later turn once it
   reaches the threshold. Set the value to `0` to disable the filter.
 
+If an auto-save fails (a locked store, a full disk, an unreadable transcript),
+the hook appends one line to `hook-errors.log` next to the database
+(`LIVING_LIBRARY_HOOK_LOG` overrides the path). Writers wait up to
+`LIVING_LIBRARY_BUSY_TIMEOUT_S` (default 30) for each other instead of failing,
+and any save migrates an older store to the current schema first.
+
 ## Status
 
 Active development. Roadmap steps 1-9 are built and tested.
