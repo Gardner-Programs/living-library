@@ -13,6 +13,13 @@ from living_library.embeddings import embed  # noqa: E402
 EMBED_DIM = 384  # all-MiniLM-L6-v2 / the FLOAT[384] in schema.sql
 
 
+@pytest.fixture(autouse=True)
+def _private_call_log(tmp_path, monkeypatch):
+    """Send MCP call-log lines to a temp file, never next to a real store."""
+    if "LIVING_LIBRARY_CALL_LOG" not in os.environ:
+        monkeypatch.setenv("LIVING_LIBRARY_CALL_LOG", str(tmp_path / "mcp-calls.jsonl"))
+
+
 def fake_embed(text: str) -> list[float]:
     return [0.1] * EMBED_DIM
 

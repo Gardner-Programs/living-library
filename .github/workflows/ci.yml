@@ -41,11 +41,10 @@ jobs:
       - name: Test
         run: pytest -q
 
-  # Windows: tests only (lint runs once above). Non-blocking until it has been
-  # green for a while; it catches path and newline assumptions in tests.
+  # Windows: tests only (lint runs once above). Catches path and newline
+  # assumptions in tests.
   test-windows:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 

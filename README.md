@@ -290,6 +290,25 @@ Use absolute paths so the client can find the project's virtualenv.
 never loads the embedding model. The model (and torch, a few hundred MB) loads
 only on the first semantic search, so an idle server stays around 80 MB.
 
+#### Call log and `usage`
+
+Every MCP tool call appends one JSON line to `logs/mcp-calls.jsonl` next to the
+store (override with `LIVING_LIBRARY_CALL_LOG`): time, tool, arguments, ids
+returned, result count, characters returned, milliseconds, error flag and, where
+known, the client session (the stdio process, or the `X-Client-Session` header on
+the shared HTTP server). Query text is logged as given, which adds nothing the
+store doesn't already hold; set `LIVING_LIBRARY_LOG_QUERIES=0` to record a short
+hash instead. A logging failure never fails a call.
+
+```bash
+.venv/bin/python -m living_library.cli usage --since 7d   # or --json
+```
+
+prints calls per day and per tool, searches never followed by a fetch of what
+they returned (likely misses), empty searches, the biggest calls by characters,
+and characters per session. `get_conversation_context` takes `max_chars`
+(default 8,000) like `read_sections`.
+
 #### One shared server
 
 A stdio server runs once per client window, and each one loads the model on its

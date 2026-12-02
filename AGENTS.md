@@ -6,6 +6,7 @@ Use when: saving, searching or retrieving past conversations across models; work
 - MCP server `living-library` (local scope, this folder only; other windows use tools/command-tower): `LIVING_LIBRARY_DB_PATH=~/.akashic/akashic.db .venv/bin/python -m living_library.cli serve_mcp`
 - Shared MCP server: user unit `living-library-mcp` (deploy/living-library-mcp.service), `serve_mcp --http` on 127.0.0.1:8790/mcp; command-tower uses it when up, else spawns stdio.
 - CLI: `.venv/bin/python -m living_library.cli init|save|search|show|import|rechunk|resummarize|reembed|retitle|eval|serve_api|serve_mcp`
+- Usage: `cli usage --since 7d` reads the MCP call log (~/.akashic/logs/mcp-calls.jsonl).
 - Search eval: `cli eval ~/.akashic/eval-queries.local.json` (private queries; never commit them)
 - REST: `... cli serve_api --reload` (127.0.0.1:8000)
 - Tests: `.venv/bin/python -m pytest -q`; lint: `ruff check`

@@ -8,7 +8,9 @@ working memory and fetch exact older details by id when needed.
 from living_library import db
 
 
-def build_context(conn, conv_id: int, recent_turns: int = 6) -> dict | None:
+def build_context(
+    conn, conv_id: int, recent_turns: int = 6, max_chars: int | None = None
+) -> dict | None:
     """Build a compact context for a conversation.
 
     Returns a brief with:
@@ -24,6 +26,9 @@ def build_context(conn, conv_id: int, recent_turns: int = 6) -> dict | None:
         Id of the conversation to build context for.
     recent_turns : int, optional
         Number of recent full turns to include (default 6).
+    max_chars : int or None, optional
+        Cap on the recent turns' total content. The oldest are dropped first; if
+        the newest alone is over, it is cut short. Sets ``truncated``.
 
     Returns
     -------
@@ -42,6 +47,7 @@ def build_context(conn, conv_id: int, recent_turns: int = 6) -> dict | None:
     older = messages[:split_idx]
     recent = messages[split_idx:]
     brief = row["summary"] or row["title"]
+    recent, truncated = _cap_turns(recent, max_chars)
 
     return {
         "id": row["id"],
@@ -70,4 +76,23 @@ def build_context(conn, conv_id: int, recent_turns: int = 6) -> dict | None:
             }
             for msg in recent
         ],
+        "truncated": truncated,
     }
+
+
+def _cap_turns(turns, max_chars):
+    """Keep the newest turns whose content fits in max_chars; cut the newest if needed."""
+    if max_chars is None or sum(len(t["content"] or "") for t in turns) <= max_chars:
+        return list(turns), False
+    kept, used = [], 0
+    for turn in reversed(turns):
+        size = len(turn["content"] or "")
+        if used + size > max_chars:
+            if not kept:
+                cut = dict(turn)
+                cut["content"] = (turn["content"] or "")[: max(0, max_chars)] + " [...]"
+                kept.append(cut)
+            break
+        kept.append(turn)
+        used += size
+    return list(reversed(kept)), True

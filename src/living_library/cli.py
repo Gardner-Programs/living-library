@@ -14,6 +14,7 @@ Usage:
     python -m living_library.cli import claude-code <folder|session.jsonl>
     python -m living_library.cli rechunk [--missing|--all] [--yes]
     python -m living_library.cli eval [queries.json] [--k 5] [--verbose]
+    python -m living_library.cli usage [--since 7d] [--top 5] [--json]
 """
 
 import argparse
@@ -304,6 +305,22 @@ def cmd_show(args):
     print(row["full_log"])
 
 
+def cmd_usage(args):
+    """Summarise the MCP call log: calls per day and tool, likely misses, biggest calls."""
+    from living_library import usage
+    from living_library.search import parse_since
+
+    lines = usage.read_log()
+    if args.since:
+        bound = parse_since(args.since).replace(" ", "T")
+        lines = [ln for ln in lines if ln["ts"][:19] >= bound]
+    if not lines:
+        print(f"No MCP calls logged yet ({usage.log_path()})")
+        return
+    summary = usage.summarize(lines, top=args.top)
+    print(json.dumps(summary, indent=2) if args.json else usage.format_summary(summary))
+
+
 def cmd_search(args):
     """Search stored conversations and print the ranked matches."""
     conn = db.connect()
@@ -396,6 +413,12 @@ def main() -> None:
     p_eval.add_argument("--k", type=int, default=5)
     p_eval.add_argument("--verbose", action="store_true", help="show every query, not only misses")
     p_eval.set_defaults(func=cmd_eval)
+
+    p_usage = sub.add_parser("usage", help="summarise how the MCP server is used")
+    p_usage.add_argument("--since", help="only calls since: 7d, 2w, 12h, a date")
+    p_usage.add_argument("--top", type=int, default=5, help="how many biggest calls to list")
+    p_usage.add_argument("--json", action="store_true", help="print the summary as JSON")
+    p_usage.set_defaults(func=cmd_usage)
 
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")
