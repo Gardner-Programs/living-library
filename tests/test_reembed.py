@@ -124,6 +124,7 @@ def test_plan_reembed_reports_without_changing_anything(db_conn):
     plan = reembed.plan_reembed(db_conn)
     assert plan == {
         "count": 2,
+        "sections": 0,
         "old_model": "old-model",
         "old_dim": 384,
         "new_model": reembed.MODEL_NAME,

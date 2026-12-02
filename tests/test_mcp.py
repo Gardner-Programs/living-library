@@ -15,6 +15,7 @@ from living_library.mcp_server import (
     get_conversation,
     get_conversation_context,
     get_message,
+    read_sections,
     search_memory,
 )
 
@@ -55,7 +56,8 @@ def test_search_memory_returns_lightweight_rows(mcp_store):
     results = search_memory("database")
     assert isinstance(results, list) and results
     for row in results:
-        assert set(row) == {"id", "title", "summary"}
+        assert {"id", "title", "summary"} <= set(row)
+        assert set(row) <= {"id", "title", "summary", "chunk_id", "snippet", "position", "of"}
         assert "full_log" not in row
 
 
@@ -96,3 +98,21 @@ def test_context_and_message_tools_retrieve_turn_by_id(mcp_store, monkeypatch):
     assert "indigo-raven-418" not in context["brief"]
     message = get_message(context["older_chunk_ids"][0])
     assert "indigo-raven-418" in message["content"]
+
+
+def test_search_then_read_sections_scrolls_a_session(mcp_store):
+    log = "\n".join(f"User: turn {i} talks about topic{i} in some detail" for i in range(6))
+    seed = db.connect()
+    save_conversation(seed, log, "Scrolling", "claude")
+    seed.close()
+
+    hit = search_memory("topic3")[0]
+    assert hit["title"] == "Scrolling" and hit["position"] == 4 and hit["of"] == 6
+    page = read_sections(hit["chunk_id"], older=1, newer=1)
+    assert [s["position"] for s in page["sections"]] == [3, 4, 5]
+    assert read_sections(page["newer_id"], newer=5)["newer_id"] is None
+
+
+def test_read_sections_unknown_id_raises(mcp_store):
+    with pytest.raises(ValueError):
+        read_sections(999999)
