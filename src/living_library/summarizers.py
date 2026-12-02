@@ -156,6 +156,7 @@ def _is_whole_sentence(unit: str) -> bool:
 def _extractive_units(full_log: str) -> list[str]:
     """Split prose within lines/turns and discard structural fragments."""
     units = []
+    seen = set()
     prose = _prose_lines(full_log)
     for line in prose:
         # Markdown headings are labels for the content that follows, not
@@ -168,7 +169,13 @@ def _extractive_units(full_log: str) -> list[str]:
         line = re.sub(r"^\s*#+\s*", "", line)
         for unit in re.split(r"(?<=[.?!])\s+", line.strip()):
             unit = unit.strip()
-            if len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS and _is_whole_sentence(unit):
+            # Repeated lines (retry loops, "rate limited" spam) count once.
+            if (
+                len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS
+                and _is_whole_sentence(unit)
+                and unit not in seen
+            ):
+                seen.add(unit)
                 units.append(unit)
     if not units:
         # Keep short, meaningful inputs usable, while punctuation-only labels
