@@ -542,3 +542,13 @@ def test_extractive_skips_agent_prompt_preamble():
         "The store keeps every transcript in one local file."
     )
     assert units == ["The store keeps every transcript in one local file."]
+
+
+def test_extractive_units_count_repeated_sentences_once():
+    line = "The API provider has rate limited you right now."
+    assert _extractive_units(
+        "\n".join([line] * 5 + ["Then the retry worked on the third try."])
+    ) == [
+        line,
+        "Then the retry worked on the third try.",
+    ]
