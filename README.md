@@ -23,6 +23,10 @@ remains the source of truth, and transcripts without explicit model labels leave
 the per-turn model empty.
 
 Each parsed turn also gets a locally generated summary in `message_chunks`.
+A turn longer than about 1,200 characters (more than the embedding model reads)
+is split into overlapping sections of about 1,000 characters with 150 characters
+of overlap, one row per section (`part` 0, 1, ...). A log that doesn't parse
+into role-labelled turns is split the same way as one stream.
 Agents can request compact context with the conversation brief, summaries and
 ids for older turns, and the last N full turns with role and model labels.
 `older_chunk_ids` contains ids accepted by `GET /messages/{message_id}`; fetch
@@ -149,6 +153,17 @@ the auto-save hook the same `LIVING_LIBRARY_EMBEDDING_MODEL`.
 Re-embed, retitle, and resummarize keep the newest five snapshots per operation
 by default. Set `LIVING_LIBRARY_BACKUP_RETENTION` to a positive integer to change this;
 older snapshots with that operation's label are removed after each new backup.
+
+### Rebuilding sections
+
+Conversations saved before sections existed, or before long turns were split,
+can be rebuilt from their transcripts. `rechunk` (or `rechunk --missing`)
+selects conversations with no sections or with oversized ones; `--all` rebuilds
+every conversation. Like `resummarize`, it backs up the database first:
+
+```bash
+python -m living_library.cli rechunk --yes
+```
 
 ### Schema updates
 
