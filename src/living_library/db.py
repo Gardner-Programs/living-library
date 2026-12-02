@@ -697,6 +697,42 @@ def search_fts(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[sql
     return rows
 
 
+def filter_conversation_ids(
+    conn: sqlite3.Connection,
+    sources: list[str] | None = None,
+    exclude_sources: list[str] | None = None,
+    since: str | None = None,
+) -> set[int] | None:
+    """Ids of conversations passing source-prefix and date filters; None when unfiltered.
+
+    ``sources`` / ``exclude_sources`` match by prefix (``"fleet:"`` covers every
+    fleet run). ``since`` is a ``YYYY-MM-DD HH:MM:SS`` bound on created_at.
+    """
+    sources = [s for s in (sources or []) if s]
+    exclude_sources = [s for s in (exclude_sources or []) if s]
+    if not sources and not exclude_sources and not since:
+        return None
+    where, params = [], []
+    if sources:
+        where.append(
+            "(" + " OR ".join("coalesce(source, '') LIKE ? ESCAPE '\\'" for _ in sources) + ")"
+        )
+        params += [_like_prefix(s) for s in sources]
+    for prefix in exclude_sources:
+        where.append("coalesce(source, '') NOT LIKE ? ESCAPE '\\'")
+        params.append(_like_prefix(prefix))
+    if since:
+        where.append("created_at >= ?")
+        params.append(since)
+    rows = conn.execute(f"SELECT id FROM conversations WHERE {' AND '.join(where)}", params)
+    return {row[0] for row in rows}
+
+
+def _like_prefix(prefix: str) -> str:
+    escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return escaped + "%"
+
+
 def insert_vector(conn: sqlite3.Connection, conv_id: int, vector: list[float]) -> None:
     """Store a precomputed embedding vector for a conversation.
 

@@ -154,3 +154,12 @@ def test_search_hit_points_at_a_section_and_sections_endpoint_scrolls(client):
     page = client.get(f"/sections/{hit['chunk_id']}", params={"older": 1, "newer": 1}).json()
     assert [s["position"] for s in page["sections"]] == [2, 3, 4]
     assert client.get("/sections/999999").status_code == 404
+
+
+def test_search_filters_by_source_and_rejects_bad_since(client):
+    client.post("/conversations", json={"full_log": "User: ocelot plan", "source": "fleet:groq"})
+    client.post("/conversations", json={"full_log": "User: ocelot notes", "source": "claude-code"})
+    kept = client.get("/search", params={"query": "ocelot", "exclude_source": "fleet:"}).json()
+    assert [row["id"] for row in kept] == [2]
+    bad = client.get("/search", params={"query": "ocelot", "since": "someday"})
+    assert bad.status_code == 422

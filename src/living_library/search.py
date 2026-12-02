@@ -6,7 +6,9 @@ Tier 2 (expensive): load the full transcript only for a chosen match.
 Hybrid search = keyword (FTS, precise) + semantic (vectors, catches rephrasing).
 """
 
+import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from living_library import db
 from living_library.embeddings import MODEL_NAME, embed
@@ -48,7 +50,45 @@ def _excerpt(text: str, limit: int = SNIPPET_CHARS) -> str:
     return text[: cut if cut > limit // 2 else limit] + "..."
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
+# With a filter, most candidates may be filtered out, so each list fetches more.
+FILTERED_POOL_FACTOR = 5
+
+
+def parse_since(value: str | None) -> str | None:
+    """Turn "7d", "2w", "12h" or "2026-11-01" into a created_at bound (UTC text).
+
+    Returns None for None or an empty string. created_at is stored as
+    ``YYYY-MM-DD HH:MM:SS`` in UTC, so the bound compares as text.
+    """
+    if not value or not value.strip():
+        return None
+    value = value.strip().lower()
+    match = re.fullmatch(r"(\d+)\s*([hdw])", value)
+    if match:
+        amount, unit = int(match.group(1)), match.group(2)
+        delta = {
+            "h": timedelta(hours=amount),
+            "d": timedelta(days=amount),
+            "w": timedelta(weeks=amount),
+        }[unit]
+        return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        raise ValueError(
+            f"Cannot read since={value!r}; use a number of hours/days/weeks (12h, 7d, 2w) "
+            "or a date (2026-11-01)"
+        ) from None
+
+
+def search(
+    conn: sqlite3.Connection,
+    query: str,
+    limit: int = 5,
+    sources: list[str] | None = None,
+    exclude_sources: list[str] | None = None,
+    since: str | None = None,
+) -> list[dict]:
     """Hybrid search over conversations and their sections, returning lightweight results.
 
     Uses four rankings: keyword (FTS5) and semantic (vector) search over
@@ -66,6 +106,12 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
         The search query.
     limit : int, optional
         Maximum number of results to return (default 5).
+    sources, exclude_sources : list[str] or None, optional
+        Keep only, or drop, conversations whose source starts with any of these
+        (``"claude-code"``, ``"fleet:"`` for every fleet run).
+    since : str or None, optional
+        Only conversations first saved after this: ``"7d"``, ``"2w"``, ``"12h"``
+        or a date such as ``"2026-11-01"``.
 
     Returns
     -------
@@ -76,16 +122,24 @@ def search(conn: sqlite3.Connection, query: str, limit: int = 5) -> list[dict]:
         and ``position`` / ``of`` (where that section sits in the conversation).
     """
     assert_active_embedder(conn)
+    allowed = db.filter_conversation_ids(conn, sources, exclude_sources, parse_since(since))
+    factor = 1 if allowed is None else FILTERED_POOL_FACTOR
+    pool, chunk_pool = CANDIDATE_POOL * factor, CHUNK_POOL * factor
+
+    def keep(rows, key):
+        return rows if allowed is None else [row for row in rows if row[key] in allowed]
+
     query_vector = embed(query)
-    fts_ids = [row["id"] for row in db.search_fts(conn, query, CANDIDATE_POOL)]
+    fts_ids = [row["id"] for row in keep(db.search_fts(conn, query, pool), "id")]
     vec_ids = [
-        row["conversation_id"] for row in db.search_vectors(conn, query_vector, CANDIDATE_POOL)
+        row["conversation_id"]
+        for row in keep(db.search_vectors(conn, query_vector, pool), "conversation_id")
     ]
     chunk_fts_ids, chunk_fts_best = _best_per_conversation(
-        db.search_chunks_fts(conn, query, CHUNK_POOL)
+        keep(db.search_chunks_fts(conn, query, chunk_pool), "conversation_id")
     )
     chunk_vec_ids, chunk_vec_best = _best_per_conversation(
-        db.search_chunk_vectors(conn, query_vector, CHUNK_POOL)
+        keep(db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id")
     )
     # Fuse in two stages: keyword lists together and semantic lists together, then
     # the two against each other. A flat four-way fusion let conversations that are

@@ -305,7 +305,7 @@ def cmd_show(args):
 def cmd_search(args):
     """Search stored conversations and print the ranked matches."""
     conn = db.connect()
-    results = search(conn, args.query, args.limit)
+    results = search(conn, args.query, args.limit, args.source, args.exclude_source, args.since)
     if not results:
         print("No matches found")
         return
@@ -388,6 +388,13 @@ def main() -> None:
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")
     p_search.add_argument("--limit", type=int, default=5)
+    p_search.add_argument(
+        "--source", action="append", help="only sources starting with this (repeatable)"
+    )
+    p_search.add_argument(
+        "--exclude-source", action="append", help="drop sources starting with this, e.g. fleet:"
+    )
+    p_search.add_argument("--since", help="only conversations saved since: 7d, 2w, 12h, a date")
     p_search.set_defaults(func=cmd_search)
 
     p_show = sub.add_parser("show", help="print a full conversation by id")

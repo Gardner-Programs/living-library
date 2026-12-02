@@ -24,7 +24,13 @@ mcp = MCPServer("Living Library")
 
 
 @mcp.tool()
-def search_memory(query: str, limit: int = 5) -> list[dict]:
+def search_memory(
+    query: str,
+    limit: int = 5,
+    sources: list[str] | None = None,
+    exclude_sources: list[str] | None = None,
+    since: str | None = None,
+) -> list[dict]:
     """Search the user's stored past conversations and return the best matches.
 
     Use this to recall earlier conversations by topic or wording, including when
@@ -37,10 +43,14 @@ def search_memory(query: str, limit: int = 5) -> list[dict]:
     to read just that part, then scroll with read_sections(older_id or newer_id)
     if you need more. Use get_conversation (the whole transcript) only as a last
     resort; long sessions are very large.
+
+    Optional filters: sources / exclude_sources match the start of a
+    conversation's source ("claude-code"; "fleet:" is every fleet agent run, most
+    of the store). since: "7d", "2w", "12h" or a date like "2026-11-01".
     """
     conn = db.connect()
     try:
-        return search(conn, query, limit)
+        return search(conn, query, limit, sources, exclude_sources, since)
     finally:
         conn.close()
 
