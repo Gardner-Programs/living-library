@@ -10,6 +10,8 @@ env/
 data/*.db
 data/*.sqlite
 data/*.sqlite3
+data/*.db*
+*.bak-*
 
 # Environment / secrets
 .env

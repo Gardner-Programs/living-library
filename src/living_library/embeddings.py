@@ -8,8 +8,13 @@ local default keeps you vendor-independent. But the choice is fixed for a store'
 lifetime: changing it means re-embedding every summary, not mixing old and new.
 """
 
+import os
 
-from sentence_transformers import SentenceTransformer
+# Windows without Developer Mode can't make symlinks; the Hugging Face cache falls
+# back to copies and warns on every load. The warning is noise, so mute it by default.
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+from sentence_transformers import SentenceTransformer  # noqa: E402
 
 from living_library.settings import env
 
