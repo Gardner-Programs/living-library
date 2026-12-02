@@ -408,7 +408,42 @@ def main() -> None:
         args.func(args)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
+        if args.func is cmd_claude_hook:
+            log_hook_error(e)
         sys.exit(1)
+
+
+HOOK_LOG_MAX_BYTES = 1_000_000
+
+
+def hook_log_path() -> Path:
+    """Where auto-save failures are recorded: hook-errors.log next to the store."""
+    return Path(env("HOOK_LOG", str(Path(db.DB_PATH).parent / "hook-errors.log")))
+
+
+def log_hook_error(error: BaseException) -> None:
+    """Append one line per failed auto-save.
+
+    The Claude Code hook discards its own output, so without this a failed save
+    (a locked store, a full disk, a bad transcript) leaves no trace. The file
+    rotates to ``.1`` past about 1 MB. Logging problems are ignored: the hook
+    must never fail louder than the save it reports.
+    """
+    import traceback
+    from datetime import datetime
+
+    try:
+        path = hook_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > HOOK_LOG_MAX_BYTES:
+            path.replace(path.with_name(path.name + ".1"))
+        where = traceback.extract_tb(error.__traceback__)[-1] if error.__traceback__ else None
+        origin = f" ({Path(where.filename).name}:{where.lineno})" if where else ""
+        stamp = datetime.now().isoformat(timespec="seconds")
+        with path.open("a", encoding="utf-8") as log:
+            log.write(f"{stamp} {type(error).__name__}: {error}{origin}\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
