@@ -12,6 +12,7 @@ Usage:
     python -m living_library.cli retitle [--all] [--yes]
     python -m living_library.cli resummarize [--empty|--all] [--yes]
     python -m living_library.cli import claude-code <folder|session.jsonl>
+    python -m living_library.cli rechunk [--missing|--all] [--yes]
 """
 
 import argparse
@@ -248,6 +249,27 @@ def cmd_resummarize(args):
     print(f"Resummarized {result['count']} conversations")
 
 
+def cmd_rechunk(args):
+    """Rebuild per-section rows from each transcript, after confirming."""
+    from living_library.rechunk import plan_rechunk, rechunk_store
+
+    conn = db.connect()
+    plan = plan_rechunk(conn, missing_only=not args.all)
+    scope = "every conversation" if args.all else "conversations missing sections"
+    print(f"Rechunk {scope} ({plan['count']} rows). A backup of the database is written first.")
+    if not args.yes and input("Proceed? [y/N] ").strip().lower() != "y":
+        print("Aborted")
+        return
+
+    def progress(done, total):
+        if done % 25 == 0 or done == total:
+            print(f"  {done}/{total}", file=sys.stderr)
+
+    result = rechunk_store(conn, missing_only=not args.all, progress=progress)
+    print(f"Backup written to {result['backup']}")
+    print(f"Rechunked {result['count']} conversations into {result['sections']} sections")
+
+
 def cmd_show(args):
     """Print a full conversation by id, or exit nonzero if it does not exist."""
     conn = db.connect()
@@ -323,6 +345,15 @@ def main() -> None:
     scope.add_argument("--all", action="store_true", help="regenerate every summary")
     p_resummarize.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     p_resummarize.set_defaults(func=cmd_resummarize)
+
+    p_rechunk = sub.add_parser("rechunk", help="rebuild per-section rows from transcripts")
+    rescope = p_rechunk.add_mutually_exclusive_group()
+    rescope.add_argument(
+        "--missing", action="store_true", help="only rows missing or with oversized sections"
+    )
+    rescope.add_argument("--all", action="store_true", help="rebuild every conversation")
+    p_rechunk.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    p_rechunk.set_defaults(func=cmd_rechunk)
 
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")
