@@ -285,6 +285,26 @@ Claude Desktop (`claude_desktop_config.json`):
 
 Use absolute paths so the client can find the project's virtualenv.
 
+`search_memory(..., semantic=False)` (CLI `search --keyword-only`, REST
+`/search?semantic=false`) is keyword-only: exact names, ids or error text, and it
+never loads the embedding model. The model (and torch, a few hundred MB) loads
+only on the first semantic search, so an idle server stays around 80 MB.
+
+#### One shared server
+
+A stdio server runs once per client window, and each one loads the model on its
+first search. To load it once for every window, run one HTTP server and point
+clients at it:
+
+```bash
+.venv/bin/python -m living_library.cli serve_mcp --http   # http://127.0.0.1:8790/mcp
+claude mcp add --transport http living-library http://127.0.0.1:8790/mcp
+```
+
+It is stateless, binds to localhost only, and has no auth, so keep it on
+127.0.0.1. Run it under your service manager (a systemd user unit, launchd,
+or Task Scheduler) so it is up before clients start.
+
 ### Auto-save (Claude Code hook)
 
 Save every Claude Code session automatically, with no manual `save` step. A

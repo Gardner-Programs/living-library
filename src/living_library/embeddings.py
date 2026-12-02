@@ -14,12 +14,19 @@ import os
 # back to copies and warns on every load. The warning is noise, so mute it by default.
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-from sentence_transformers import SentenceTransformer  # noqa: E402
+import threading  # noqa: E402
 
-from living_library.settings import env
+from living_library.settings import env  # noqa: E402
 
 MODEL_NAME = env("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 _model = None
+# The shared HTTP MCP server runs tools on worker threads; load the model once.
+_model_lock = threading.Lock()
+
+
+def model_loaded() -> bool:
+    """True once the embedding model (and torch) has been loaded in this process."""
+    return _model is not None
 
 
 def embed(text: str) -> list[float]:
@@ -42,5 +49,11 @@ def embed(text: str) -> list[float]:
     """
     global _model
     if _model is None:
-        _model = SentenceTransformer(MODEL_NAME)
+        with _model_lock:
+            if _model is None:
+                # Imported here, not at module level: torch alone is ~400 MB, and
+                # the MCP server should not pay for it until a semantic search runs.
+                from sentence_transformers import SentenceTransformer
+
+                _model = SentenceTransformer(MODEL_NAME)
     return _model.encode(text).tolist()

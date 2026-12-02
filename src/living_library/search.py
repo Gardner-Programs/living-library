@@ -94,6 +94,7 @@ def search(
     exclude_sources: list[str] | None = None,
     since: str | None = None,
     strong_only: bool = True,
+    semantic: bool = True,
 ) -> list[dict]:
     """Hybrid search over conversations and their sections, returning lightweight results.
 
@@ -121,6 +122,9 @@ def search(
     strong_only : bool, optional
         Drop results with no real match (default True), so an empty list means
         nothing matched. False keeps them, flagged ``weak: true``.
+    semantic : bool, optional
+        Also rank by meaning (default True). False is keyword-only: exact-term
+        lookups that never load the embedding model (or torch).
 
     Returns
     -------
@@ -140,7 +144,7 @@ def search(
     def keep(rows, key):
         return rows if allowed is None else [row for row in rows if row[key] in allowed]
 
-    query_vector = embed(query)
+    query_vector = embed(query) if semantic else None
 
     def keyword_rows(search_fn, size, key):
         """AND first; if that finds too little, top up with OR (bm25 ranks more terms first).
@@ -155,7 +159,9 @@ def search(
 
     fts_rows, fts_exact = keyword_rows(db.search_fts, pool, "id")
     fts_ids = [row["id"] for row in fts_rows]
-    vec_rows = keep(db.search_vectors(conn, query_vector, pool), "conversation_id")
+    vec_rows = (
+        keep(db.search_vectors(conn, query_vector, pool), "conversation_id") if semantic else []
+    )
     vec_ids = [row["conversation_id"] for row in vec_rows]
     chunk_fts_rows, chunk_fts_exact = keyword_rows(db.search_chunks_fts, chunk_pool, "chunk_id")
     # Conversations containing every term, just not in one section, rank right after
@@ -177,8 +183,10 @@ def search(
         ]
         chunk_fts_rows = chunk_fts_exact + spread + rest
     chunk_fts_ids, chunk_fts_best = _best_per_conversation(chunk_fts_rows)
-    chunk_vec_rows = keep(
-        db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id"
+    chunk_vec_rows = (
+        keep(db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id")
+        if semantic
+        else []
     )
     chunk_vec_ids, chunk_vec_best = _best_per_conversation(chunk_vec_rows)
 
