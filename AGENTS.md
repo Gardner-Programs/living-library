@@ -3,7 +3,7 @@ Local, model-agnostic memory store for AI conversations (SQLite + FTS5 + sqlite-
 Use when: saving, searching or retrieving past conversations across models; working on the memory store, its MCP server, or embeddings.
 
 ## Run
-- MCP server `living-library` (local scope, this folder only; other windows use tools/command-tower): `LIVING_LIBRARY_DB_PATH=~/.akashic/akashic.db .venv/bin/python -m living_library.cli serve_mcp`
+- MCP server `living-library` (local scope, this folder only; other windows use tools/command-tower): HTTP to the shared server below. Stdio fallback: `LIVING_LIBRARY_DB_PATH=~/.akashic/akashic.db .venv/bin/python -m living_library.cli serve_mcp`
 - Shared MCP server: user unit `living-library-mcp` (deploy/living-library-mcp.service), `serve_mcp --http` on 127.0.0.1:8790/mcp; command-tower uses it when up, else spawns stdio.
 - CLI: `.venv/bin/python -m living_library.cli init|save|search|show|import|rechunk|resummarize|reembed|retitle|eval|serve_api|serve_mcp`
 - Usage: `cli usage --since 7d` reads the MCP call log (~/.akashic/logs/mcp-calls.jsonl).
@@ -21,7 +21,7 @@ Use when: saving, searching or retrieving past conversations across models; work
 ## Gotchas
 - Torch loads lazily (first semantic search); `search --keyword-only` / `semantic=False` never loads it. Keep heavy imports out of module level on the server path (tests/test_lazy_torch.py).
 - One fixed embedding model per store (default all-MiniLM-L6-v2, 384 dims); changing `LIVING_LIBRARY_EMBEDDING_MODEL` requires `reembed`.
-- Real DB is ~/.akashic/akashic.db (private; not the repo's data/). The MCP venv path above is hardcoded in ~/.claude.json; recreate the venv and update it if the folder moves.
+- Real DB is ~/.akashic/akashic.db (private; not the repo's data/). The venv path is hardcoded in the `living-library-mcp` unit and command-tower; recreate the venv and update them if the folder moves.
 - `LIVING_LIBRARY_TITLER`: heuristic (default) or ollama:<model>.
 - If the living-library MCP fails to connect, check the venv path and DB path first.
 - Failed auto-saves are logged to `~/.akashic/hook-errors.log` (the hook's own output goes to /dev/null).
