@@ -1,0 +1,15 @@
+# Shared Living Library MCP server (one for every Claude window).
+# Install: cp deploy/living-library-mcp.service ~/.config/systemd/user/ && \
+#   systemctl --user daemon-reload && systemctl --user enable --now living-library-mcp
+[Unit]
+Description=Living Library MCP server (shared, HTTP on 127.0.0.1:8790)
+
+[Service]
+Environment=LIVING_LIBRARY_DB_PATH=%h/.akashic/akashic.db
+WorkingDirectory=%h/Code/tools/living-library
+ExecStart=%h/Code/tools/living-library/.venv/bin/python -m living_library.cli serve_mcp --http --port 8790
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

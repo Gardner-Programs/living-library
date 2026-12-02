@@ -4,6 +4,7 @@ Use when: saving, searching or retrieving past conversations across models; work
 
 ## Run
 - MCP server `living-library` (local scope, this folder only; other windows use tools/command-tower): `LIVING_LIBRARY_DB_PATH=~/.akashic/akashic.db .venv/bin/python -m living_library.cli serve_mcp`
+- Shared MCP server: user unit `living-library-mcp` (deploy/living-library-mcp.service), `serve_mcp --http` on 127.0.0.1:8790/mcp; command-tower uses it when up, else spawns stdio.
 - CLI: `.venv/bin/python -m living_library.cli init|save|search|show|import|rechunk|resummarize|reembed|retitle|eval|serve_api|serve_mcp`
 - Search eval: `cli eval ~/.akashic/eval-queries.local.json` (private queries; never commit them)
 - REST: `... cli serve_api --reload` (127.0.0.1:8000)
@@ -17,6 +18,7 @@ Use when: saving, searching or retrieving past conversations across models; work
 - .venv/ - Python venv
 
 ## Gotchas
+- Torch loads lazily (first semantic search); `search --keyword-only` / `semantic=False` never loads it. Keep heavy imports out of module level on the server path (tests/test_lazy_torch.py).
 - One fixed embedding model per store (default all-MiniLM-L6-v2, 384 dims); changing `LIVING_LIBRARY_EMBEDDING_MODEL` requires `reembed`.
 - Real DB is ~/.akashic/akashic.db (private; not the repo's data/). The MCP venv path above is hardcoded in ~/.claude.json; recreate the venv and update it if the folder moves.
 - `LIVING_LIBRARY_TITLER`: heuristic (default) or ollama:<model>.

@@ -114,11 +114,12 @@ def search_conversation_endpoint(
     exclude_source: list[str] | None = Query(default=None, description="drop sources"),
     since: str | None = Query(default=None, description="7d, 2w, 12h or YYYY-MM-DD"),
     strong_only: bool = Query(default=True, description="drop results with no real match"),
+    semantic: bool = Query(default=True, description="False: keyword-only, never loads torch"),
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     """Hybrid search over stored conversations; return ranked lightweight rows."""
     try:
-        return search(conn, query, limit, source, exclude_source, since, strong_only)
+        return search(conn, query, limit, source, exclude_source, since, strong_only, semantic)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
 

@@ -11,6 +11,8 @@ to call each tool, so they are written for that audience.
 
 Launch (normally done by the MCP client, not by hand):
     python -m living_library.mcp_server
+or once for every window, as a shared HTTP server (see README, "One shared server"):
+    python -m living_library.cli serve_mcp --http   (http://127.0.0.1:8790/mcp)
 """
 
 from mcp.server.mcpserver import MCPServer
@@ -31,6 +33,7 @@ def search_memory(
     exclude_sources: list[str] | None = None,
     since: str | None = None,
     strong_only: bool = True,
+    semantic: bool = True,
 ) -> list[dict]:
     """Search the user's stored past conversations and return the best matches.
 
@@ -49,6 +52,7 @@ def search_memory(
     word appears in it) and/or "semantic" (close in meaning). An EMPTY list means
     nothing in memory matches: stop there instead of reading unrelated sessions.
     Pass strong_only=False only to see weak, probably unrelated neighbours.
+    semantic=False is keyword-only: faster, for exact names, ids or error text.
 
     Optional filters: sources / exclude_sources match the start of a
     conversation's source ("claude-code"; "fleet:" is every fleet agent run, most
@@ -56,7 +60,7 @@ def search_memory(
     """
     conn = db.connect()
     try:
-        return search(conn, query, limit, sources, exclude_sources, since, strong_only)
+        return search(conn, query, limit, sources, exclude_sources, since, strong_only, semantic)
     finally:
         conn.close()
 
@@ -127,10 +131,20 @@ def get_conversation_context(conv_id: int, recent_turns: int = 6) -> dict:
         conn.close()
 
 
-def run_mcp():
-    """Ensure the schema exists, then serve the tools over stdio."""
+DEFAULT_HTTP_PORT = 8790
+
+
+def run_mcp(http: bool = False, host: str = "127.0.0.1", port: int = DEFAULT_HTTP_PORT):
+    """Ensure the schema exists, then serve the tools over stdio, or over HTTP.
+
+    stdio is one server per client window. HTTP (streamable, stateless) is one
+    long-running server every window shares, so the embedding model loads once.
+    """
     db.init_db()
-    mcp.run()
+    if http:
+        mcp.run("streamable-http", host=host, port=port, stateless_http=True, json_response=True)
+    else:
+        mcp.run()
 
 
 if __name__ == "__main__":

@@ -47,12 +47,14 @@ def cmd_serve_api(args):
 
 
 def cmd_serve_mcp(args):
-    """Start the MCP server over stdio (normally launched by an MCP client)."""
+    """Start the MCP server: stdio (launched by an MCP client) or one shared HTTP server."""
     from living_library.mcp_server import run_mcp
 
     # stdout carries the MCP protocol, so the path goes to stderr.
     print(f"Living Library store: {db.DB_PATH}", file=sys.stderr)
-    run_mcp()
+    if args.http:
+        print(f"Serving MCP on http://{args.host}:{args.port}/mcp", file=sys.stderr)
+    run_mcp(http=args.http, host=args.host, port=args.port)
 
 
 def cmd_save(args):
@@ -305,7 +307,16 @@ def cmd_show(args):
 def cmd_search(args):
     """Search stored conversations and print the ranked matches."""
     conn = db.connect()
-    results = search(conn, args.query, args.limit, args.source, args.exclude_source, args.since)
+    results = search(
+        conn,
+        args.query,
+        args.limit,
+        args.source,
+        args.exclude_source,
+        args.since,
+        strong_only=not args.weak,
+        semantic=not args.keyword_only,
+    )
     if not results:
         print("No matches found")
         return
@@ -399,6 +410,11 @@ def main() -> None:
     p_search.add_argument(
         "--weak", action="store_true", help="also show weak results with no real match"
     )
+    p_search.add_argument(
+        "--keyword-only",
+        action="store_true",
+        help="exact-term search only; skips the embedding model (fast, no torch)",
+    )
     p_search.set_defaults(func=cmd_search)
 
     p_show = sub.add_parser("show", help="print a full conversation by id")
@@ -412,6 +428,11 @@ def main() -> None:
     p_serve.set_defaults(func=cmd_serve_api)
 
     p_serve_mcp = sub.add_parser("serve_mcp", help="start the MCP server")
+    p_serve_mcp.add_argument(
+        "--http", action="store_true", help="one shared HTTP server for every window"
+    )
+    p_serve_mcp.add_argument("--host", default="127.0.0.1")
+    p_serve_mcp.add_argument("--port", type=int, default=8790)
     p_serve_mcp.set_defaults(func=cmd_serve_mcp)
 
     args = parser.parse_args()
