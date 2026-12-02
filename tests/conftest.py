@@ -47,3 +47,40 @@ def seeded_conn(db_conn):
         cid = insert_conversation(db_conn, title, log)
         insert_vector(db_conn, cid, embed(title))
     return db_conn
+
+
+def _make_v3_store(path):
+    """Write a schema-version-3 store (pre-windowing) with one conversation and two chunks."""
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE conversations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, summary TEXT,
+            source TEXT, summarizer TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            session_id TEXT, thread_id TEXT, full_log TEXT NOT NULL);
+        CREATE UNIQUE INDEX conversations_session_id ON conversations(session_id);
+        CREATE TABLE store_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+        CREATE TABLE messages (conversation_id INTEGER NOT NULL, turn_index INTEGER NOT NULL,
+            role TEXT NOT NULL, content TEXT NOT NULL, model TEXT,
+            PRIMARY KEY (conversation_id, turn_index));
+        CREATE TABLE message_chunks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            turn_index INTEGER NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL,
+            UNIQUE (conversation_id, turn_index));
+        INSERT INTO conversations (id, title, full_log) VALUES (1, 't', 'User: a\nAssistant: b');
+        INSERT INTO messages VALUES (1, 0, 'user', 'a', NULL), (1, 1, 'assistant', 'b', 'm');
+        INSERT INTO message_chunks (id, conversation_id, turn_index, summary, content)
+            VALUES (7, 1, 0, 'a', 'a'), (8, 1, 1, 'b', 'b');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.fixture
+def v3_store():
+    """Factory that writes an old (v3) store at a path, for migration tests."""
+    return _make_v3_store

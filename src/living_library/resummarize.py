@@ -53,8 +53,7 @@ def resummarize_store(conn: sqlite3.Connection, empty_only: bool = True) -> dict
                 "UPDATE conversations SET summary = ?, summarizer = ? WHERE id = ?",
                 (summary, SUMMARIZER, conv_id),
             )
-            db.delete_vector(conn, conv_id)
-            db.insert_vector(conn, conv_id, vectors[conv_id])
+            db.write_vector(conn, conv_id, vectors[conv_id])
         conn.commit()
     except BaseException:
         conn.rollback()

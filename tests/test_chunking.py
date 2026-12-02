@@ -1,6 +1,5 @@
 """Section windowing, the v3 -> v4 migration, and the rechunk backfill."""
 
-import sqlite3
 import sys
 
 import pytest
@@ -89,37 +88,9 @@ def test_build_chunks_summarizes_each_section():
     assert [c["summary"] for c in chunks] == ["hi there friend", "hello back"]
 
 
-def _v3_store(path):
-    conn = sqlite3.connect(path)
-    conn.executescript(
-        """
-        CREATE TABLE conversations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, summary TEXT,
-            source TEXT, summarizer TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            session_id TEXT, thread_id TEXT, full_log TEXT NOT NULL);
-        CREATE UNIQUE INDEX conversations_session_id ON conversations(session_id);
-        CREATE TABLE store_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
-        CREATE TABLE messages (conversation_id INTEGER NOT NULL, turn_index INTEGER NOT NULL,
-            role TEXT NOT NULL, content TEXT NOT NULL, model TEXT,
-            PRIMARY KEY (conversation_id, turn_index));
-        CREATE TABLE message_chunks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            turn_index INTEGER NOT NULL, summary TEXT NOT NULL, content TEXT NOT NULL,
-            UNIQUE (conversation_id, turn_index));
-        INSERT INTO conversations (id, title, full_log) VALUES (1, 't', 'User: a\nAssistant: b');
-        INSERT INTO messages VALUES (1, 0, 'user', 'a', NULL), (1, 1, 'assistant', 'b', 'm');
-        INSERT INTO message_chunks (id, conversation_id, turn_index, summary, content)
-            VALUES (7, 1, 0, 'a', 'a'), (8, 1, 1, 'b', 'b');
-        """
-    )
-    conn.commit()
-    conn.close()
-
-
-def test_init_migrates_v3_chunks_and_keeps_ids(tmp_path):
+def test_init_migrates_v3_chunks_and_keeps_ids(tmp_path, v3_store):
     path = str(tmp_path / "old.db")
-    _v3_store(path)
+    v3_store(path)
     db.init_db(path)
     conn = db.connect(path)
     rows = conn.execute(
