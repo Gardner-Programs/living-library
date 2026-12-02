@@ -1,0 +1,86 @@
+[
+ {
+  "query": "marigoldvalve",
+  "expected": [
+   1
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "cobbleshortcut",
+  "expected": [
+   2
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "levainwhisper",
+  "expected": [
+   3
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "voltquill",
+  "expected": [
+   4
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "tablecloverplan",
+  "expected": [
+   5
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "ferrisknot",
+  "expected": [
+   6
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "meshlantern",
+  "expected": [
+   7
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "ledgerpebble",
+  "expected": [
+   8
+  ],
+  "note": "keyword seen only mid-session"
+ },
+ {
+  "query": "how often should I water the tomatoes",
+  "expected": [
+   1
+  ],
+  "note": "rephrasing"
+ },
+ {
+  "query": "safest way to cycle to the office",
+  "expected": [
+   2
+  ],
+  "note": "rephrasing"
+ },
+ {
+  "query": "my bread dough is not rising",
+  "expected": [
+   3
+  ],
+  "note": "rephrasing"
+ },
+ {
+  "query": "rust references outliving their data",
+  "expected": [
+   6
+  ],
+  "note": "rephrasing"
+ }
+]

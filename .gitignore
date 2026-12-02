@@ -21,3 +21,6 @@ data/*.db*
 .vscode/
 .idea/
 .DS_Store
+
+# Private search-eval queries (they name real conversations)
+eval/*.local.json
