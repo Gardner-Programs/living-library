@@ -195,6 +195,7 @@ def test_cli_rechunk_with_yes(tmp_path, monkeypatch, capsys):
     store = str(tmp_path / "cli.db")
     real_connect, real_init = db.connect, db.init_db
     monkeypatch.setattr(db, "connect", lambda *a, **k: real_connect(store))
+    monkeypatch.setattr(db, "init_db", lambda *a, **k: real_init(store))
     real_init(store)
     conn = real_connect(store)
     _insert_unchunked(conn, "User: something worth keeping\nAssistant: noted")

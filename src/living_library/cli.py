@@ -116,6 +116,7 @@ def import_claude_code(conn, path: str) -> dict[str, int]:
 def cmd_import(args):
     """Import every conversation in a provider export file."""
     if args.format == "claude-code":
+        db.init_db()
         counts = import_claude_code(db.connect(), args.file)
         print(
             f"Imported {counts['saved']} sessions ({counts['unchanged']} unchanged, "
@@ -158,6 +159,8 @@ def cmd_claude_hook(args):
     if len(full_log.strip()) < min_chars:
         print("Session below minimum length; skipped")
         return
+    # Bring an older store up to this release's schema before writing to it.
+    db.init_db()
     conn = db.connect()
     policy = env("SUMMARY_POLICY", "each_turn").strip().lower()
     if policy not in {"each_turn", "session_end"}:
@@ -253,6 +256,7 @@ def cmd_rechunk(args):
     """Rebuild per-section rows from each transcript, after confirming."""
     from living_library.rechunk import plan_rechunk, rechunk_store
 
+    db.init_db()
     conn = db.connect()
     plan = plan_rechunk(conn, missing_only=not args.all)
     scope = "every conversation" if args.all else "conversations missing sections"

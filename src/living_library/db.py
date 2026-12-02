@@ -59,31 +59,27 @@ def init_db(db_path: str = DB_PATH) -> None:
     db_path : str, optional
         Path to the SQLite database file (default LIVING_LIBRARY_DB_PATH).
     """
-    from living_library.migrations import LATEST_VERSION, MIGRATIONS, infer_version
+    from living_library.migrations import LATEST_VERSION, MIGRATIONS
 
     schema = SCHEMA_PATH.read_text()
     conn = connect(db_path)
     try:
-        stored = get_meta(conn, "schema_version") if _has_meta_table(conn) else None
-        if stored is None:
-            version = infer_version(conn)
-        else:
-            try:
-                version = int(stored)
-            except ValueError:
-                raise RuntimeError(f"Invalid schema_version {stored!r} in store_meta") from None
+        version = _schema_version(conn)
         if version is not None and version > LATEST_VERSION:
             raise RuntimeError(
                 f"This store is at schema version {version}, newer than this release "
                 f"supports ({LATEST_VERSION}). Upgrade Living Library."
             )
         # Each migration commits with its version bump, so a failure leaves the
-        # store at the last good version.
+        # store at the last good version. The version is re-read under the write
+        # lock because the auto-save hook and the MCP server may both get here.
         for number, migrate in MIGRATIONS:
-            if version is not None and number > version:
-                # Explicit BEGIN: Python's sqlite3 does not open a transaction for DDL.
-                conn.execute("BEGIN IMMEDIATE")
-                try:
+            if version is None or number <= version:
+                continue
+            # Explicit BEGIN: Python's sqlite3 does not open a transaction for DDL.
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if _schema_version(conn) < number:
                     migrate(conn)
                     _ensure_meta_table(conn)
                     conn.execute(
@@ -91,15 +87,28 @@ def init_db(db_path: str = DB_PATH) -> None:
                         ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
                         (str(number),),
                     )
-                    conn.commit()
-                except BaseException:
-                    conn.rollback()
-                    raise
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
         with conn:
             conn.executescript(schema)
         set_meta(conn, "schema_version", str(LATEST_VERSION))
     finally:
         conn.close()
+
+
+def _schema_version(conn: sqlite3.Connection) -> int | None:
+    """The recorded schema version, else one inferred from the tables (None if empty)."""
+    from living_library.migrations import infer_version
+
+    stored = get_meta(conn, "schema_version") if _has_meta_table(conn) else None
+    if stored is None:
+        return infer_version(conn)
+    try:
+        return int(stored)
+    except ValueError:
+        raise RuntimeError(f"Invalid schema_version {stored!r} in store_meta") from None
 
 
 def _has_meta_table(conn: sqlite3.Connection) -> bool:
