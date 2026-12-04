@@ -223,3 +223,71 @@ def claude_transcript_to_log(transcript_path: str) -> str:
             label = f"{role.capitalize()} [model={model}]" if model else role.capitalize()
             lines.append(f"{label}: {text}")
     return "\n".join(lines)
+
+
+def _strip_reminders(text: str) -> str:
+    """Drop <system-reminder> blocks the harness injects into user turns."""
+    import re
+
+    return re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
+
+
+def claude_subagent_report(agent_transcript_path: str) -> dict[str, str | None]:
+    """Pull the task and final report out of a Claude Code subagent transcript.
+
+    Subagent transcripts live at ``<session>/subagents/agent-<id>.jsonl`` with a
+    sibling ``agent-<id>.meta.json`` (agentType, description). The report is the
+    ``message`` of the last ``SubagentHandback`` tool call; older agents that
+    ended with plain text fall back to the last assistant text block. The task is
+    the first user turn with its injected reminders removed.
+
+    Returns
+    -------
+    dict
+        ``task``, ``report``, ``agent_type``, ``description``, ``model`` and
+        ``full_log`` (a "User: task / Assistant: report" log ready for
+        save_session). ``report`` is "" when the agent produced none.
+    """
+    path = Path(agent_transcript_path)
+    task = ""
+    handback = ""
+    last_text = ""
+    model = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            message = entry.get("message") or {}
+            content = message.get("content")
+            if entry.get("type") == "user" and not task:
+                if isinstance(content, list):
+                    content = " ".join(
+                        b.get("text", "") for b in content if b.get("type") == "text"
+                    )
+                if isinstance(content, str):
+                    task = _strip_reminders(content)
+            elif entry.get("type") == "assistant" and isinstance(content, list):
+                model = message.get("model") or model
+                for block in content:
+                    if block.get("type") == "tool_use" and block.get("name") == "SubagentHandback":
+                        handback = str((block.get("input") or {}).get("message") or "")
+                    elif block.get("type") == "text" and block.get("text", "").strip():
+                        last_text = block["text"]
+    meta_path = path.with_name(path.stem + ".meta.json")
+    meta = {}
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except ValueError:
+            meta = {}
+    report = (handback or last_text).strip()
+    label = f"Assistant [model={model}]" if model else "Assistant"
+    return {
+        "task": task,
+        "report": report,
+        "agent_type": meta.get("agentType"),
+        "description": meta.get("description"),
+        "model": model,
+        "full_log": f"User: {task}\n{label}: {report}" if report else "",
+    }

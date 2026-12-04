@@ -26,6 +26,7 @@ from living_library import db
 from living_library.adapters import (
     chatgpt_export,
     claude_export,
+    claude_subagent_report,
     claude_transcript_to_log,
     gemini_export,
 )
@@ -115,8 +116,126 @@ def import_claude_code(conn, path: str) -> dict[str, int]:
     return counts
 
 
+SUBAGENT_SOURCE = "claude-code-subagent"
+
+
+def subagent_session_id(parent_session_id: str, agent_id: str) -> str:
+    """Stable row key for one subagent run: the parent session plus the agent id."""
+    return f"{parent_session_id}/agent-{agent_id}"
+
+
+def subagent_thread(conn, parent_session_id: str) -> str:
+    """Thread a subagent report should join so it stays linked to its parent session.
+
+    Uses the parent's thread if it has one. Otherwise the parent's session id is
+    the thread key, and an already-saved parent row is moved onto it (the parent's
+    own Stop hook keeps it there; see cmd_claude_hook).
+    """
+    row = conn.execute(
+        "SELECT id, thread_id FROM conversations WHERE session_id = ?", (parent_session_id,)
+    ).fetchone()
+    if row is not None and row["thread_id"]:
+        return row["thread_id"]
+    if row is not None:
+        db.assign_thread(conn, [row["id"]], parent_session_id)
+    return parent_session_id
+
+
+def save_subagent_report(conn, parent_session_id: str, agent_id: str, transcript: str) -> bool:
+    """Save a subagent's task + final report as its own row; False if it had no report."""
+    report = claude_subagent_report(transcript)
+    if not report["full_log"]:
+        return False
+    title = None
+    if report["description"]:
+        kind = report["agent_type"] or "subagent"
+        title = f"Subagent ({kind}): {report['description']}"[:200]
+    from living_library.summarizers import SUMMARIZER, _extractive, summarize
+
+    try:
+        summary = summarize(report["full_log"])
+        if not summary or not summary.strip():
+            raise RuntimeError("summarizer returned an empty summary")
+        summarizer = SUMMARIZER
+    except Exception as error:
+        print(f"Summarizer failed; saved with extractive fallback: {error}", file=sys.stderr)
+        summary, summarizer = _extractive(report["full_log"]), "extractive"
+    save_session(
+        conn,
+        subagent_session_id(parent_session_id, agent_id),
+        report["full_log"],
+        title=title,
+        source=SUBAGENT_SOURCE,
+        thread_id=subagent_thread(conn, parent_session_id),
+        summary_override=summary,
+        summarizer_override=summarizer,
+    )
+    return True
+
+
+def cmd_claude_subagent_hook(args):
+    """Auto-save entry point for a Claude Code SubagentStop hook (JSON on stdin).
+
+    Stores the subagent's task and final report (not its working steps), linked
+    to the parent session's thread.
+    """
+    data = json.loads(sys.stdin.read())
+    session_id = data["session_id"]
+    agent_id = data.get("agent_id")
+    transcript = data.get("agent_transcript_path")
+    if not transcript and agent_id and data.get("transcript_path"):
+        parent = Path(data["transcript_path"])
+        transcript = str(parent.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl")
+    if not transcript or not Path(transcript).exists():
+        print("No subagent transcript; skipped")
+        return
+    agent_id = agent_id or Path(transcript).stem.removeprefix("agent-")
+    db.init_db()
+    if not save_subagent_report(db.connect(), session_id, agent_id, transcript):
+        print("Subagent produced no report; skipped")
+
+
+def import_claude_subagents(conn, path: str) -> dict[str, int]:
+    """Backfill subagent reports from ``<session>/subagents/agent-*.jsonl`` files.
+
+    Idempotent: a run whose stored log already matches is left alone.
+    """
+    root = Path(path).expanduser()
+    files = [root] if root.is_file() else sorted(root.rglob("subagents/agent-*.jsonl"))
+    counts = {"saved": 0, "unchanged": 0, "skipped": 0, "failed": 0}
+    for file in files:
+        parent_session_id = file.parent.parent.name
+        agent_id = file.stem.removeprefix("agent-")
+        try:
+            report = claude_subagent_report(str(file))
+            if not report["full_log"]:
+                counts["skipped"] += 1
+                continue
+            existing = conn.execute(
+                "SELECT full_log FROM conversations WHERE session_id = ?",
+                (subagent_session_id(parent_session_id, agent_id),),
+            ).fetchone()
+            if existing is not None and existing["full_log"] == report["full_log"]:
+                counts["unchanged"] += 1
+                continue
+            save_subagent_report(conn, parent_session_id, agent_id, str(file))
+            counts["saved"] += 1
+        except Exception as error:
+            print(f"Failed {file}: {error}", file=sys.stderr)
+            counts["failed"] += 1
+    return counts
+
+
 def cmd_import(args):
     """Import every conversation in a provider export file."""
+    if args.format == "claude-subagents":
+        db.init_db()
+        counts = import_claude_subagents(db.connect(), args.file)
+        print(
+            f"Imported {counts['saved']} subagent reports ({counts['unchanged']} unchanged, "
+            f"{counts['skipped']} without a report, {counts['failed']} failed)"
+        )
+        return
     if args.format == "claude-code":
         db.init_db()
         counts = import_claude_code(db.connect(), args.file)
@@ -191,11 +310,17 @@ def cmd_claude_hook(args):
         # Stop hook. Preserve it with the offline extractive summary instead.
         print(f"Summarizer failed; saved with extractive fallback: {error}", file=sys.stderr)
         summary, summarizer = _extractive(full_log), "extractive"
+    # Subagent reports saved before this session's first row wait on its session
+    # id as their thread; join that thread so the two stay linked.
+    waiting = conn.execute(
+        "SELECT 1 FROM conversations WHERE thread_id = ? LIMIT 1", (session_id,)
+    ).fetchone()
     save_session(
         conn,
         session_id,
         full_log,
         source="claude-code",
+        thread_id=session_id if waiting else None,
         summary_override=summary,
         summarizer_override=summarizer,
     )
@@ -370,9 +495,12 @@ def main() -> None:
     p_import = sub.add_parser(
         "import", help="batch import a provider export or Claude Code session transcripts"
     )
-    p_import.add_argument("format", choices=("claude", "gemini", "chatgpt", "claude-code"))
     p_import.add_argument(
-        "file", help="provider export JSON file, or for claude-code a folder or .jsonl file"
+        "format", choices=("claude", "gemini", "chatgpt", "claude-code", "claude-subagents")
+    )
+    p_import.add_argument(
+        "file",
+        help="provider export JSON file, or for claude-code/claude-subagents a folder or .jsonl",
     )
     p_import.set_defaults(func=cmd_import)
 
@@ -380,6 +508,12 @@ def main() -> None:
         "claude-hook", help="auto-save from a Claude Code Stop hook (reads JSON on stdin)"
     )
     p_hook.set_defaults(func=cmd_claude_hook)
+
+    p_subhook = sub.add_parser(
+        "claude-subagent-hook",
+        help="save a subagent's final report from a SubagentStop hook (reads JSON on stdin)",
+    )
+    p_subhook.set_defaults(func=cmd_claude_subagent_hook)
 
     p_reembed = sub.add_parser(
         "reembed", help="rebuild all vectors with the active embedding model"
@@ -463,7 +597,7 @@ def main() -> None:
         args.func(args)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
-        if args.func is cmd_claude_hook:
+        if args.func in (cmd_claude_hook, cmd_claude_subagent_hook):
             log_hook_error(e)
         sys.exit(1)
 

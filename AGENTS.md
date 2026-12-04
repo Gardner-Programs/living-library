@@ -24,6 +24,8 @@ Use when: saving, searching or retrieving past conversations across models; work
 - Real DB is ~/.akashic/akashic.db (private; not the repo's data/). The venv path is hardcoded in the `living-library-mcp` unit and command-tower; recreate the venv and update them if the folder moves.
 - `LIVING_LIBRARY_TITLER`: heuristic (default) or ollama:<model>.
 - If the living-library MCP fails to connect, check the venv path and DB path first.
+- Subagent final reports are saved by a `SubagentStop` hook (`cli claude-subagent-hook`) as
+  their own rows (source `claude-code-subagent`, threaded to the parent). Backfill: `cli import claude-subagents ~/.claude/projects`.
 - Failed auto-saves are logged to `~/.akashic/hook-errors.log` (the hook's own output goes to /dev/null).
 - After a schema change, run `rechunk --yes` if sections are missing; it backs up first. A long-running reader blocks its final write.
 - Renamed from akashic-codex (#49). The `akashic_codex` package is a shim (same modules) and

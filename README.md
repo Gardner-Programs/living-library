@@ -383,6 +383,34 @@ Notes:
   run sees the full transcript, a skipped session is saved on a later turn once it
   reaches the threshold. Set the value to `0` to disable the filter.
 
+#### Subagent reports
+
+The `Stop` hook saves only the main session, where a subagent's report is just
+a tool result. To keep each subagent's final report as its own searchable
+memory, register `claude-subagent-hook` for the `SubagentStop` event:
+
+```json
+"SubagentStop": [
+  {
+    "hooks": [
+      {
+        "type": "command",
+        "command": "/absolute/path/to/living-library/.venv/bin/python -m living_library.cli claude-subagent-hook"
+      }
+    ]
+  }
+]
+```
+
+Each run becomes one row (`source` = `claude-code-subagent`, session id
+`<parent session>/agent-<agent id>`, titled from the agent type and task
+description) holding the task prompt and the final report (the
+`SubagentHandback` message, or the last assistant text for older agents), not
+the agent's working steps. It shares a `thread_id` with its parent session.
+Backfill earlier runs with
+`python -m living_library.cli import claude-subagents ~/.claude/projects`
+(idempotent).
+
 If an auto-save fails (a locked store, a full disk, an unreadable transcript),
 the hook appends one line to `hook-errors.log` next to the database
 (`LIVING_LIBRARY_HOOK_LOG` overrides the path). Writers wait up to
