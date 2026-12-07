@@ -46,7 +46,7 @@ The REST app includes a small `/ui` browser for recent memories, hybrid search, 
 
 ## Commands
 
-- Setup: `python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, then `cp .env.example .env`.
+- Setup: `uv sync --locked`, then `cp .env.example .env`.
 - Tests: `pytest -q`. Lint: `ruff check src tests` and `ruff format --check src tests`.
 - CLI: `python -m living_library.cli {init | save <file> --title "..." | search <query> | show <id> | reembed [--yes] | retitle [--all] [--yes] | resummarize [--empty|--all] [--yes] | serve_api | serve_mcp | claude-hook}`. (`claude-hook` reads a Claude Code Stop-hook payload on stdin; not run by hand.)
 - Config (env vars, see `.env.example`): `LIVING_LIBRARY_DB_PATH`, `LIVING_LIBRARY_EMBEDDING_MODEL` (fixed per store), `LIVING_LIBRARY_SUMMARIZER` (`extractive` | `ollama:<model>`), `LIVING_LIBRARY_OLLAMA_HOST`.
