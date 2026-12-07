@@ -110,7 +110,7 @@ def import_claude_code(conn, path: str) -> dict[str, int]:
                 continue
             save_session(conn, session_id, full_log, source="claude-code")
             counts["saved"] += 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - one bad file is reported and counted; the import continues
             print(f"Failed {file}: {error}", file=sys.stderr)
             counts["failed"] += 1
     return counts
@@ -157,7 +157,7 @@ def save_subagent_report(conn, parent_session_id: str, agent_id: str, transcript
         if not summary or not summary.strip():
             raise RuntimeError("summarizer returned an empty summary")
         summarizer = SUMMARIZER
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - any summarizer failure falls back to extractive and is printed
         print(f"Summarizer failed; saved with extractive fallback: {error}", file=sys.stderr)
         summary, summarizer = _extractive(report["full_log"]), "extractive"
     save_session(
@@ -220,7 +220,7 @@ def import_claude_subagents(conn, path: str) -> dict[str, int]:
                 continue
             save_subagent_report(conn, parent_session_id, agent_id, str(file))
             counts["saved"] += 1
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - one bad report is reported and counted; the import continues
             print(f"Failed {file}: {error}", file=sys.stderr)
             counts["failed"] += 1
     return counts
@@ -305,7 +305,7 @@ def cmd_claude_hook(args):
         if not summary or not summary.strip():
             raise RuntimeError("summarizer returned an empty summary")
         summarizer = SUMMARIZER
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - any summarizer failure falls back to extractive and is printed
         # A local generation outage must not discard the raw transcript from a
         # Stop hook. Preserve it with the offline extractive summary instead.
         print(f"Summarizer failed; saved with extractive fallback: {error}", file=sys.stderr)
@@ -585,7 +585,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         args.func(args)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - top-level CLI handler: print, log hook errors, exit 1
         print(f"Error: {e}", file=sys.stderr)
         if args.func in (cmd_claude_hook, cmd_claude_subagent_hook):
             log_hook_error(e)

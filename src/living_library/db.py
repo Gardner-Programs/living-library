@@ -462,7 +462,7 @@ def list_for_rechunk(
                 SELECT 1 FROM message_chunks mc
                 WHERE mc.conversation_id = conversations.id AND length(mc.content) > ?)"""
     params = (max_chars,) if missing_only else ()
-    return conn.execute(f"SELECT id, full_log FROM conversations {where} ORDER BY id", params).fetchall()
+    return conn.execute(f"SELECT id, full_log FROM conversations {where} ORDER BY id", params).fetchall()  # noqa: S608 - `where` is a fixed fragment chosen in code; the value is bound as ?
 
 
 def update_session_log(conn: sqlite3.Connection, session_id: str, full_log: str) -> int | None:
@@ -495,7 +495,7 @@ def assign_thread(conn: sqlite3.Connection, conversation_ids: list[int], thread_
         placeholders = ",".join("?" for _ in conversation_ids)
         with conn:
             conn.execute(
-                f"UPDATE conversations SET thread_id = ? WHERE id IN ({placeholders})",
+                f"UPDATE conversations SET thread_id = ? WHERE id IN ({placeholders})",  # noqa: S608 - only "?" placeholders are interpolated
                 (thread_id, *conversation_ids),
             )
 
@@ -743,7 +743,7 @@ def filter_conversation_ids(
     if since:
         where.append("created_at >= ?")
         params.append(since)
-    rows = conn.execute(f"SELECT id FROM conversations WHERE {' AND '.join(where)}", params)
+    rows = conn.execute(f"SELECT id FROM conversations WHERE {' AND '.join(where)}", params)  # noqa: S608 - `where` holds fixed fragments with ? placeholders; values go in params
     return {row[0] for row in rows}
 
 
@@ -883,7 +883,7 @@ def list_for_retitle(conn: sqlite3.Connection, only_untitled: bool = True) -> li
         Rows of (id, title, summary).
     """
     where = "WHERE title IN ('Untitled', '')" if only_untitled else ""
-    return conn.execute(f"SELECT id, title, summary FROM conversations {where} ORDER BY id").fetchall()
+    return conn.execute(f"SELECT id, title, summary FROM conversations {where} ORDER BY id").fetchall()  # noqa: S608 - `where` is a fixed fragment
 
 
 def set_title(conn: sqlite3.Connection, conv_id: int, title: str) -> None:
@@ -925,7 +925,7 @@ def list_for_resummarize(conn: sqlite3.Connection, empty_only: bool = True) -> l
     """Return (id, full_log, summary) rows to regenerate, oldest first."""
     whitespace = "char(9) || char(10) || char(11) || char(12) || char(13) || ' '"
     where = f"WHERE summary IS NULL OR trim(summary, {whitespace}) = ''" if empty_only else ""
-    return conn.execute(f"SELECT id, full_log, summary FROM conversations {where} ORDER BY id").fetchall()
+    return conn.execute(f"SELECT id, full_log, summary FROM conversations {where} ORDER BY id").fetchall()  # noqa: S608 - `where` is a fixed fragment
 
 
 def replace_all_vectors(

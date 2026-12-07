@@ -8,12 +8,15 @@ a conversation over it would be the wrong trade.
 """
 
 import json
+import logging
 import re
 import urllib.request
 
 from living_library import db
 from living_library.settings import env
-from living_library.summarizers import OLLAMA_HOST
+from living_library.summarizers import OLLAMA_HOST, OLLAMA_TIMEOUT_S
+
+log = logging.getLogger(__name__)
 
 TITLER = env("TITLER", "heuristic")
 TITLE_MAX_CHARS = 80
@@ -51,7 +54,8 @@ def make_title(summary: str) -> str:
     if backend == "ollama":
         try:
             return _ollama(summary, detail) or _heuristic(summary)
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - titles are cosmetic; fall back to the heuristic
+            log.warning("Ollama title failed (%s); using the heuristic title", error)
             return _heuristic(summary)
     raise ValueError(f"Unknown titler backend: {TITLER}")
 
@@ -71,8 +75,8 @@ def _heuristic(summary: str) -> str:
 def _ollama(summary: str, model: str) -> str:
     """Ask a local Ollama model for a title; raises on any request failure."""
     body = json.dumps({"model": model, "prompt": PROMPT.format(summary[:2000]), "stream": False}).encode()
-    req = urllib.request.Request(f"{OLLAMA_HOST}/api/generate", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=300) as resp:
+    req = urllib.request.Request(f"{OLLAMA_HOST}/api/generate", body, {"Content-Type": "application/json"})  # noqa: S310 - OLLAMA_HOST is operator config (http)
+    with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT_S) as resp:  # noqa: S310 - OLLAMA_HOST is operator config (http)
         text = json.load(resp)["response"].strip()
     lines = [line for line in text.splitlines() if line.strip()]
     return _clean(lines[0]) if lines else ""

@@ -27,6 +27,8 @@ SUMMARY_MAX_CHARS = 300
 # Ollama is asked for a short summary, but some models are verbose. This cap is
 # intentionally generous and only applied at a sentence boundary.
 OLLAMA_SUMMARY_MAX_CHARS = 1200
+# Seconds to wait on Ollama before failing loud (the titler uses the same 300 s).
+OLLAMA_TIMEOUT_S = float(env("OLLAMA_TIMEOUT_S", "300"))
 MIN_EXTRACTIVE_UNIT_CHARS = 20
 
 
@@ -211,13 +213,13 @@ def _ollama(full_log: str, model: str) -> str:
     )
     payload = {"model": model, "prompt": prompt, "stream": False}
     data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
+    request = urllib.request.Request(  # noqa: S310 - OLLAMA_HOST is operator config (http)
         f"{OLLAMA_HOST}/api/generate",
         data=data,
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request) as response:
+        with urllib.request.urlopen(request, timeout=OLLAMA_TIMEOUT_S) as response:  # noqa: S310 - OLLAMA_HOST is operator config (http)
             return _soft_cap_ollama(json.load(response)["response"])
     except urllib.error.URLError as e:
         raise RuntimeError(f"Ollama unreachable at {OLLAMA_HOST}, is it running?") from e

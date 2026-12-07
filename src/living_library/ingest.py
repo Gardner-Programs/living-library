@@ -205,7 +205,7 @@ def save_session(
         related_ids.extend(
             row["id"]
             for row in conn.execute(
-                f"SELECT id FROM conversations WHERE thread_id IN ({placeholders})",
+                f"SELECT id FROM conversations WHERE thread_id IN ({placeholders})",  # noqa: S608 - only "?" placeholders are interpolated
                 tuple(related_thread_ids),
             )
         )

@@ -305,7 +305,7 @@ def test_ollama_returns_model_response(monkeypatch):
         "we never know I suspect we'll never know."
     )
     fake_response = io.BytesIO(b'{"response": "a mocked summary"}')
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request: fake_response)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout=None: fake_response)
     assert _ollama(conversation, "llama3") == "a mocked summary"
 
 
@@ -314,7 +314,7 @@ def test_ollama_soft_caps_at_sentence_boundary(monkeypatch):
     second = "A useful second sentence."
     response = (first + " " + second + " " + "A trailing sentence. " * 60).strip()
     fake_response = io.BytesIO(json.dumps({"response": response}).encode())
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request: fake_response)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout=None: fake_response)
     result = _ollama("conversation", "llama3")
     assert len(result) <= OLLAMA_SUMMARY_MAX_CHARS
     assert result.endswith(".")
@@ -325,7 +325,7 @@ def test_ollama_soft_caps_at_sentence_boundary(monkeypatch):
 def test_ollama_keeps_sentence_longer_than_soft_cap(monkeypatch):
     response = "A" * (OLLAMA_SUMMARY_MAX_CHARS + 100) + "."
     fake_response = io.BytesIO(json.dumps({"response": response}).encode())
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request: fake_response)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout=None: fake_response)
     assert _ollama("conversation", "llama3") == response
 
 
@@ -333,12 +333,12 @@ def test_ollama_keeps_first_overlong_sentence_without_following_sentences(monkey
     first = "A" * (OLLAMA_SUMMARY_MAX_CHARS + 100) + "."
     response = first + " A later sentence should be omitted."
     fake_response = io.BytesIO(json.dumps({"response": response}).encode())
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request: fake_response)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout=None: fake_response)
     assert _ollama("conversation", "llama3") == first
 
 
 def test_ollama_fails_loud_when_unreachable(monkeypatch):
-    def unreachable(request):
+    def unreachable(request, timeout=None):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(urllib.request, "urlopen", unreachable)

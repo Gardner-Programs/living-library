@@ -97,7 +97,7 @@ def record(tool: str, args: dict, result, elapsed_ms: float, error: BaseExceptio
             path.replace(path.with_name(path.name + ".1"))
         with path.open("a", encoding="utf-8") as log:
             log.write(json.dumps(line, default=str) + "\n")
-    except Exception:  # noqa: BLE001 - logging must never break a tool call
+    except Exception:  # noqa: BLE001, S110 - logging must never break a tool call
         pass
 
 
