@@ -59,9 +59,7 @@ def test_save_then_search_roundtrip(db_conn):
 
 
 def test_init_db_creates_tables(db_conn):
-    names = {
-        r["name"] for r in db_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
-    }
+    names = {r["name"] for r in db_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"conversations", "tags", "conversation_tags"} <= names
 
 
@@ -156,9 +154,7 @@ def test_session_update_replaces_derived_messages(db_conn, mock_embed):
 
 
 def test_save_conversations_searching(db_conn):
-    conv_id = save_conversation(
-        db_conn, "searching convo testing full log", "search convo testing", "cli"
-    )
+    conv_id = save_conversation(db_conn, "searching convo testing full log", "search convo testing", "cli")
     my_search = search(db_conn, "searching")
     assert my_search is not None
     assert conv_id == my_search[0]["id"]
@@ -357,18 +353,14 @@ def test_save_conversation_records_summarizer_provenance(db_conn):
         "battles would have been that they never had to fight!"
     )
     conv_id = save_conversation(db_conn, text)
-    row = db_conn.execute(
-        "SELECT summarizer FROM conversations WHERE id = ?", (conv_id,)
-    ).fetchone()
+    row = db_conn.execute("SELECT summarizer FROM conversations WHERE id = ?", (conv_id,)).fetchone()
     assert row["summarizer"] == SUMMARIZER
 
 
 def test_upsert_conversation_updates_same_session_in_place(db_conn):
     first = upsert_conversation(db_conn, "session-1", "First title", "log turn 1")
     for turn in range(2, 63):
-        second = upsert_conversation(
-            db_conn, "session-1", "Second title", f"log through turn {turn}"
-        )
+        second = upsert_conversation(db_conn, "session-1", "Second title", f"log through turn {turn}")
     # same session must reuse the one row, not duplicate it
     assert first == second
     rows = db_conn.execute("SELECT id, title, full_log FROM conversations").fetchall()
@@ -441,9 +433,7 @@ def test_save_session_links_verbatim_transcript_overlap(db_conn, mock_embed):
         "We chose SQLite for local ownership. " * 8
     )
     original_id = save_conversation(db_conn, original_log, title="Storage decision")
-    continued_id = save_session(
-        db_conn, "session-next", original_log + "\nUser: Continue from here."
-    )
+    continued_id = save_session(db_conn, "session-next", original_log + "\nUser: Continue from here.")
 
     rows = db_conn.execute(
         "SELECT id, thread_id FROM conversations WHERE id IN (?, ?) ORDER BY id",
@@ -547,9 +537,7 @@ def test_extractive_skips_agent_prompt_preamble():
 
 def test_extractive_units_count_repeated_sentences_once():
     line = "The API provider has rate limited you right now."
-    assert _extractive_units(
-        "\n".join([line] * 5 + ["Then the retry worked on the third try."])
-    ) == [
+    assert _extractive_units("\n".join([line] * 5 + ["Then the retry worked on the third try."])) == [
         line,
         "Then the retry worked on the third try.",
     ]

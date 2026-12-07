@@ -19,9 +19,7 @@ def fake_ollama(reply):
 
 
 def test_heuristic_uses_first_sentence():
-    assert (
-        titlers.make_title("Chose SQLite for storage. It is local.") == "Chose SQLite for storage"
-    )
+    assert titlers.make_title("Chose SQLite for storage. It is local.") == "Chose SQLite for storage"
 
 
 def test_heuristic_trims_long_sentence_to_word_boundary():

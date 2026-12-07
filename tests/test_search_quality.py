@@ -22,9 +22,7 @@ def store(db_conn, mock_embed, keyword_only):
         "User: it is written in python by the way",
         "Spread",
     )
-    together = save_conversation(
-        db_conn, "User: quokkaflux blocking python in one line", "Together"
-    )
+    together = save_conversation(db_conn, "User: quokkaflux blocking python in one line", "Together")
     unrelated = save_conversation(db_conn, "User: python packaging question", "Packaging")
     return {"spread": spread, "together": together, "unrelated": unrelated}
 

@@ -93,9 +93,7 @@ def test_init_migrates_v3_chunks_and_keeps_ids(tmp_path, v3_store):
     v3_store(path)
     db.init_db(path)
     conn = db.connect(path)
-    rows = conn.execute(
-        "SELECT id, turn_index, part, role, model FROM message_chunks ORDER BY id"
-    ).fetchall()
+    rows = conn.execute("SELECT id, turn_index, part, role, model FROM message_chunks ORDER BY id").fetchall()
     assert [tuple(r) for r in rows] == [(7, 0, 0, "user", None), (8, 1, 0, "assistant", "m")]
     assert db.get_meta(conn, "schema_version") == str(LATEST_VERSION)
     conn.close()
@@ -139,9 +137,7 @@ def test_rechunk_missing_fills_unchunked_and_oversized_only(db_conn, monkeypatch
     monkeypatch.setattr("living_library.rechunk.embed", lambda text: [0.1] * 384)
     plain = _insert_unchunked(db_conn, "User: a question here\nAssistant: an answer")
     big = _insert_unchunked(db_conn, "User: q\nAssistant: " + words(600))
-    db.replace_message_chunks(
-        db_conn, big, [{"turn_index": 0, "summary": "s", "content": words(600)}]
-    )
+    db.replace_message_chunks(db_conn, big, [{"turn_index": 0, "summary": "s", "content": words(600)}])
     good = _insert_unchunked(db_conn, "User: fine")
     db.replace_message_chunks(
         db_conn, good, [{"turn_index": 0, "summary": "s", "content": "x", "embedding": [0.1] * 384}]

@@ -68,9 +68,7 @@ def test_section_search_finds_every_synthetic_query(eval_store):
 
 
 def test_conversation_level_search_misses_mid_session_keywords(eval_store):
-    keywords = [
-        q for q in load_queries(EVAL_DIR / "queries.json") if "mid-session" in q.get("note", "")
-    ]
+    keywords = [q for q in load_queries(EVAL_DIR / "queries.json") if "mid-session" in q.get("note", "")]
     before = evaluate(eval_store, keywords, k=5, search_fn=conversation_level_only)
     after = evaluate(eval_store, keywords, k=5)
     assert after["recall"] == 1.0
@@ -79,9 +77,7 @@ def test_conversation_level_search_misses_mid_session_keywords(eval_store):
 
 def test_cli_eval_reports_recall(eval_store, monkeypatch, capsys):
     monkeypatch.setattr(db, "connect", lambda *a, **k: eval_store)
-    monkeypatch.setattr(
-        sys, "argv", ["living_library", "eval", str(EVAL_DIR / "queries.json"), "--verbose"]
-    )
+    monkeypatch.setattr(sys, "argv", ["living_library", "eval", str(EVAL_DIR / "queries.json"), "--verbose"])
     cli.main()
     out = capsys.readouterr().out
     assert "recall@5: 1.00 (14/14)" in out

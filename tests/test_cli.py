@@ -44,9 +44,7 @@ def test_cli_save(cli_db, tmp_path, monkeypatch, capsys):
     assert "Conversation saved ID:" in capsys.readouterr().out
 
 
-def test_cli_import_batches_conversations_and_structures_messages(
-    cli_db, tmp_path, monkeypatch, capsys
-):
+def test_cli_import_batches_conversations_and_structures_messages(cli_db, tmp_path, monkeypatch, capsys):
     import json
 
     run(monkeypatch, "init")
@@ -72,9 +70,7 @@ def test_cli_import_batches_conversations_and_structures_messages(
     assert "Imported 1 conversations" in capsys.readouterr().out
     conn = db.connect()
     row = conn.execute("SELECT title, source, full_log FROM conversations").fetchone()
-    messages = conn.execute(
-        "SELECT role, content, model FROM messages ORDER BY turn_index"
-    ).fetchall()
+    messages = conn.execute("SELECT role, content, model FROM messages ORDER BY turn_index").fetchall()
     assert row["title"] == "Imported chat"
     assert row["source"] == "claude"
     assert [tuple(message) for message in messages] == [
@@ -117,9 +113,7 @@ def test_cli_roundtrip(cli_db, tmp_path, monkeypatch, capsys):
 def test_serve_mcp_launches_server(monkeypatch):
     ran = {}
     monkeypatch.setattr("living_library.mcp_server.db.init_db", lambda *a, **k: None)
-    monkeypatch.setattr(
-        "living_library.mcp_server.mcp.run", lambda *a, **k: ran.setdefault("ok", True)
-    )
+    monkeypatch.setattr("living_library.mcp_server.mcp.run", lambda *a, **k: ran.setdefault("ok", True))
     run(monkeypatch, "serve_mcp")
     assert ran["ok"]
 
@@ -190,11 +184,7 @@ def test_claude_hook_falls_back_when_summarizer_fails(cli_db, monkeypatch, tmp_p
         type(
             "Input",
             (),
-            {
-                "read": lambda self: json.dumps(
-                    {"session_id": "s1", "transcript_path": str(transcript)}
-                )
-            },
+            {"read": lambda self: json.dumps({"session_id": "s1", "transcript_path": str(transcript)})},
         )(),
     )
 
@@ -221,11 +211,7 @@ def test_claude_hook_skips_sessions_below_minimum_length(cli_db, monkeypatch, tm
         type(
             "Input",
             (),
-            {
-                "read": lambda self: json.dumps(
-                    {"session_id": "s1", "transcript_path": str(transcript)}
-                )
-            },
+            {"read": lambda self: json.dumps({"session_id": "s1", "transcript_path": str(transcript)})},
         )(),
     )
 
@@ -251,11 +237,7 @@ def test_claude_hook_saves_sessions_at_minimum_length(cli_db, monkeypatch, tmp_p
         type(
             "Input",
             (),
-            {
-                "read": lambda self: json.dumps(
-                    {"session_id": "s1", "transcript_path": str(transcript)}
-                )
-            },
+            {"read": lambda self: json.dumps({"session_id": "s1", "transcript_path": str(transcript)})},
         )(),
     )
 
@@ -265,9 +247,7 @@ def test_claude_hook_saves_sessions_at_minimum_length(cli_db, monkeypatch, tmp_p
     assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 1
 
 
-def test_claude_hook_session_end_policy_updates_raw_log_then_refreshes(
-    cli_db, monkeypatch, tmp_path
-):
+def test_claude_hook_session_end_policy_updates_raw_log_then_refreshes(cli_db, monkeypatch, tmp_path):
     import json
 
     run(monkeypatch, "init")
@@ -278,9 +258,7 @@ def test_claude_hook_session_end_policy_updates_raw_log_then_refreshes(
 
     # First Stop creates a searchable row.
     monkeypatch.setattr("living_library.summarizers.summarize", lambda _log: "Initial summary")
-    monkeypatch.setattr(
-        sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})()
-    )
+    monkeypatch.setattr(sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})())
     run(monkeypatch, "claude-hook")
     conn = db.connect()
     original = conn.execute("SELECT summary, title FROM conversations").fetchone()
@@ -292,9 +270,7 @@ def test_claude_hook_session_end_policy_updates_raw_log_then_refreshes(
         lambda _log: (_ for _ in ()).throw(AssertionError("should be deferred")),
     )
     payload["hook_event_name"] = "Stop"
-    monkeypatch.setattr(
-        sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})()
-    )
+    monkeypatch.setattr(sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})())
     run(monkeypatch, "claude-hook")
     row = conn.execute("SELECT full_log, summary, title FROM conversations").fetchone()
     assert row["full_log"] == "updated transcript"
@@ -306,8 +282,6 @@ def test_claude_hook_session_end_policy_updates_raw_log_then_refreshes(
     # SessionEnd refreshes the derived fields using the latest full transcript.
     monkeypatch.setattr("living_library.summarizers.summarize", lambda _log: "Final summary")
     payload["hook_event_name"] = "SessionEnd"
-    monkeypatch.setattr(
-        sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})()
-    )
+    monkeypatch.setattr(sys, "stdin", type("Input", (), {"read": lambda self: json.dumps(payload)})())
     run(monkeypatch, "claude-hook")
     assert conn.execute("SELECT summary FROM conversations").fetchone()[0] == "Final summary"

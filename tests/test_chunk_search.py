@@ -58,9 +58,7 @@ def test_resave_reuses_vectors_of_unchanged_sections(db_conn, monkeypatch):
 
     summarized = []
     monkeypatch.setattr("living_library.ingest.embed", counting_embed)
-    monkeypatch.setattr(
-        "living_library.ingest.summarize", lambda text: summarized.append(text) or text[:30]
-    )
+    monkeypatch.setattr("living_library.ingest.summarize", lambda text: summarized.append(text) or text[:30])
     log = "User: first question about the store\nAssistant: first answer about the store"
     save_session(db_conn, "s1", log)
     first = len(calls)
@@ -220,9 +218,7 @@ def test_exact_keyword_hit_beats_conversations_only_near_in_both_vector_lists(
     monkeypatch.setattr(
         db,
         "search_chunk_vectors",
-        lambda *a: [
-            {"chunk_id": 100 + i, "conversation_id": i, "distance": 0.9} for i in near_everywhere
-        ],
+        lambda *a: [{"chunk_id": 100 + i, "conversation_id": i, "distance": 0.9} for i in near_everywhere],
     )
     monkeypatch.setattr(db, "section_position", lambda *a: (1, 1))
 

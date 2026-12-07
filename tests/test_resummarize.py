@@ -20,8 +20,7 @@ def test_resummarize_empty_rows_updates_summary_and_vector(db_conn, monkeypatch)
     assert result["count"] == 1
     assert db_conn.execute("SELECT summary FROM conversations WHERE id = ?", (empty,)).fetchone()[0]
     assert (
-        db_conn.execute("SELECT summary FROM conversations WHERE id = ?", (kept,)).fetchone()[0]
-        == "Existing"
+        db_conn.execute("SELECT summary FROM conversations WHERE id = ?", (kept,)).fetchone()[0] == "Existing"
     )
     vector = db_conn.execute(
         "SELECT embedding FROM summary_vectors WHERE conversation_id = ?", (empty,)
@@ -80,9 +79,7 @@ def test_resummarize_all_keeps_old_summary_when_nothing_is_summarizable(db_conn,
     )
     real = insert_conversation(db_conn, "Real", "User: We chose SQLite.", summary="")
     monkeypatch.setattr(resummarize, "embed", lambda _text: [0.2] * 384)
-    monkeypatch.setattr(
-        resummarize, "summarize", lambda log: "" if "Caveat" in log else "A real summary."
-    )
+    monkeypatch.setattr(resummarize, "summarize", lambda log: "" if "Caveat" in log else "A real summary.")
 
     result = resummarize.resummarize_store(db_conn, empty_only=False)
 

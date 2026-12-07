@@ -57,9 +57,7 @@ def evaluate(conn: sqlite3.Connection, queries: list[dict], k: int = 5, search_f
             # An empty expected list means "this is not in the store": pass on no results.
             rank = None if ids else 1
         else:
-            rank = next(
-                (i + 1 for i, conv_id in enumerate(ids) if conv_id in item["expected"]), None
-            )
+            rank = next((i + 1 for i, conv_id in enumerate(ids) if conv_id in item["expected"]), None)
         results.append({**item, "rank": rank, "top": ids})
     found = [r for r in results if r["rank"] is not None]
     total = len(results)

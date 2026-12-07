@@ -342,9 +342,7 @@ def cmd_reembed(args):
         print("Aborted")
         return
     result = reembed_store(conn)
-    print(
-        f"Re-embedded {result['count']} conversations with {result['model']} ({result['dim']} dims)"
-    )
+    print(f"Re-embedded {result['count']} conversations with {result['model']} ({result['dim']} dims)")
 
 
 def cmd_retitle(args):
@@ -515,9 +513,7 @@ def main() -> None:
     )
     p_subhook.set_defaults(func=cmd_claude_subagent_hook)
 
-    p_reembed = sub.add_parser(
-        "reembed", help="rebuild all vectors with the active embedding model"
-    )
+    p_reembed = sub.add_parser("reembed", help="rebuild all vectors with the active embedding model")
     p_reembed.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
     p_reembed.set_defaults(func=cmd_reembed)
 
@@ -557,16 +553,12 @@ def main() -> None:
     p_search = sub.add_parser("search", help="search stored conversations")
     p_search.add_argument("query")
     p_search.add_argument("--limit", type=int, default=5)
-    p_search.add_argument(
-        "--source", action="append", help="only sources starting with this (repeatable)"
-    )
+    p_search.add_argument("--source", action="append", help="only sources starting with this (repeatable)")
     p_search.add_argument(
         "--exclude-source", action="append", help="drop sources starting with this, e.g. fleet:"
     )
     p_search.add_argument("--since", help="only conversations saved since: 7d, 2w, 12h, a date")
-    p_search.add_argument(
-        "--weak", action="store_true", help="also show weak results with no real match"
-    )
+    p_search.add_argument("--weak", action="store_true", help="also show weak results with no real match")
     p_search.add_argument(
         "--keyword-only",
         action="store_true",
@@ -585,9 +577,7 @@ def main() -> None:
     p_serve.set_defaults(func=cmd_serve_api)
 
     p_serve_mcp = sub.add_parser("serve_mcp", help="start the MCP server")
-    p_serve_mcp.add_argument(
-        "--http", action="store_true", help="one shared HTTP server for every window"
-    )
+    p_serve_mcp.add_argument("--http", action="store_true", help="one shared HTTP server for every window")
     p_serve_mcp.add_argument("--host", default="127.0.0.1")
     p_serve_mcp.add_argument("--port", type=int, default=8790)
     p_serve_mcp.set_defaults(func=cmd_serve_mcp)

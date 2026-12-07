@@ -8,7 +8,7 @@ Hybrid search = keyword (FTS, precise) + semantic (vectors, catches rephrasing).
 
 import re
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from living_library import db
 from living_library.embeddings import MODEL_NAME, embed
@@ -76,7 +76,7 @@ def parse_since(value: str | None) -> str | None:
             "d": timedelta(days=amount),
             "w": timedelta(weeks=amount),
         }[unit]
-        return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%d %H:%M:%S")
+        return (datetime.now(UTC) - delta).strftime("%Y-%m-%d %H:%M:%S")
     try:
         return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M:%S")
     except ValueError:
@@ -159,9 +159,7 @@ def search(
 
     fts_rows, fts_exact = keyword_rows(db.search_fts, pool, "id")
     fts_ids = [row["id"] for row in fts_rows]
-    vec_rows = (
-        keep(db.search_vectors(conn, query_vector, pool), "conversation_id") if semantic else []
-    )
+    vec_rows = keep(db.search_vectors(conn, query_vector, pool), "conversation_id") if semantic else []
     vec_ids = [row["conversation_id"] for row in vec_rows]
     chunk_fts_rows, chunk_fts_exact = keyword_rows(db.search_chunks_fts, chunk_pool, "chunk_id")
     # Conversations containing every term, just not in one section, rank right after
@@ -184,9 +182,7 @@ def search(
         chunk_fts_rows = chunk_fts_exact + spread + rest
     chunk_fts_ids, chunk_fts_best = _best_per_conversation(chunk_fts_rows)
     chunk_vec_rows = (
-        keep(db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id")
-        if semantic
-        else []
+        keep(db.search_chunk_vectors(conn, query_vector, chunk_pool), "conversation_id") if semantic else []
     )
     chunk_vec_ids, chunk_vec_best = _best_per_conversation(chunk_vec_rows)
 

@@ -98,9 +98,7 @@ class Conversation(BaseModel):
 
 
 @app.post("/conversations", response_model=SavedConversation, status_code=201)
-def save_conversation_endpoint(
-    payload: ConversationIn, conn: sqlite3.Connection = Depends(get_conn)
-):
+def save_conversation_endpoint(payload: ConversationIn, conn: sqlite3.Connection = Depends(get_conn)):
     """Store a conversation via the ingest pipeline and return its new id."""
     new_id = save_conversation(conn, payload.full_log, payload.title, payload.source)
     return SavedConversation(id=new_id)

@@ -51,9 +51,7 @@ def test_get_conversation_missing_id_raises(mcp_store):
 
 
 def test_context_and_message_tools_retrieve_turn_by_id(mcp_store, monkeypatch):
-    monkeypatch.setattr(
-        "living_library.ingest.summarize", lambda _text: "A conversation about a marker."
-    )
+    monkeypatch.setattr("living_library.ingest.summarize", lambda _text: "A conversation about a marker.")
     conn = db.connect(mcp_store)
     conv_id = save_conversation(
         conn,

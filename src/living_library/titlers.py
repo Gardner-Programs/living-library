@@ -70,12 +70,8 @@ def _heuristic(summary: str) -> str:
 
 def _ollama(summary: str, model: str) -> str:
     """Ask a local Ollama model for a title; raises on any request failure."""
-    body = json.dumps(
-        {"model": model, "prompt": PROMPT.format(summary[:2000]), "stream": False}
-    ).encode()
-    req = urllib.request.Request(
-        f"{OLLAMA_HOST}/api/generate", body, {"Content-Type": "application/json"}
-    )
+    body = json.dumps({"model": model, "prompt": PROMPT.format(summary[:2000]), "stream": False}).encode()
+    req = urllib.request.Request(f"{OLLAMA_HOST}/api/generate", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         text = json.load(resp)["response"].strip()
     lines = [line for line in text.splitlines() if line.strip()]

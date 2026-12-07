@@ -20,8 +20,7 @@ def _select(conn: sqlite3.Connection, missing_only: bool) -> list[sqlite3.Row]:
     if not missing_only:
         return db.list_for_rechunk(conn, missing_only=False)
     selected = {
-        row["id"]: row
-        for row in db.list_for_rechunk(conn, missing_only=True, max_chars=WINDOW_THRESHOLD)
+        row["id"]: row for row in db.list_for_rechunk(conn, missing_only=True, max_chars=WINDOW_THRESHOLD)
     }
     unembedded = db.conversations_missing_section_vectors(conn) - set(selected)
     if unembedded:
@@ -43,9 +42,7 @@ def _derive(full_log: str, summarize) -> tuple[list[dict], list[dict]]:
     return parse_messages(full_log), chunks
 
 
-def rechunk_store(
-    conn: sqlite3.Connection, missing_only: bool = True, summarize=None, progress=None
-) -> dict:
+def rechunk_store(conn: sqlite3.Connection, missing_only: bool = True, summarize=None, progress=None) -> dict:
     """Back up, then rebuild sections, their vectors and turns for the selected conversations.
 
     Parameters
@@ -79,9 +76,7 @@ def rechunk_store(
     try:
         sections = 0
         for conv_id in list(derived):
-            row = conn.execute(
-                "SELECT full_log FROM conversations WHERE id = ?", (conv_id,)
-            ).fetchone()
+            row = conn.execute("SELECT full_log FROM conversations WHERE id = ?", (conv_id,)).fetchone()
             if row is None:
                 derived.pop(conv_id)
                 continue

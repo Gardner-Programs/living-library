@@ -61,9 +61,7 @@ def test_resummarize_failure_part_way_changes_nothing(db_conn, monkeypatch):
     assert summaries == {"old"}
 
 
-def test_save_session_migrates_an_old_store_opened_with_connect_only(
-    tmp_path, mock_embed, v3_store
-):
+def test_save_session_migrates_an_old_store_opened_with_connect_only(tmp_path, mock_embed, v3_store):
     path = str(tmp_path / "old.db")
     v3_store(path)
     conn = db.connect(path)

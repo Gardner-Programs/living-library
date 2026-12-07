@@ -58,9 +58,7 @@ def _claude_conversation(item: dict) -> dict[str, str | None]:
         role = {"human": "user", "assistant": "assistant"}.get(sender, sender)
         if role not in {"user", "assistant", "system"}:
             continue
-        turns.append(
-            (role, _text(message.get("text", message.get("content"))), message.get("model"))
-        )
+        turns.append((role, _text(message.get("text", message.get("content"))), message.get("model")))
     return {"title": item.get("name") or item.get("title"), "full_log": _role_log(turns)}
 
 
@@ -138,11 +136,7 @@ def chatgpt_export(path: str) -> list[dict[str, str | None]]:
         turns = []
         if isinstance(mapping, dict):
             nodes = mapping
-            roots = [
-                key
-                for key, node in nodes.items()
-                if isinstance(node, dict) and not node.get("parent")
-            ]
+            roots = [key for key, node in nodes.items() if isinstance(node, dict) and not node.get("parent")]
             ordered = []
             key = roots[0] if roots else None
             visited = set()
@@ -262,9 +256,7 @@ def claude_subagent_report(agent_transcript_path: str) -> dict[str, str | None]:
             content = message.get("content")
             if entry.get("type") == "user" and not task:
                 if isinstance(content, list):
-                    content = " ".join(
-                        b.get("text", "") for b in content if b.get("type") == "text"
-                    )
+                    content = " ".join(b.get("text", "") for b in content if b.get("type") == "text")
                 if isinstance(content, str):
                     task = _strip_reminders(content)
             elif entry.get("type") == "assistant" and isinstance(content, list):

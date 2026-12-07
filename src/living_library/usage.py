@@ -18,7 +18,7 @@ import json
 import os
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from living_library import db
@@ -27,9 +27,7 @@ from living_library.settings import env
 LOG_MAX_BYTES = 20_000_000
 # Set per request by the HTTP server from the X-Client-Session header, so calls
 # from different windows sharing one server can be told apart.
-client_session: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "client_session", default=None
-)
+client_session: contextvars.ContextVar[str | None] = contextvars.ContextVar("client_session", default=None)
 _TRANSPORT_SESSION = {"value": None}
 
 
@@ -81,7 +79,7 @@ def record(tool: str, args: dict, result, elapsed_ms: float, error: BaseExceptio
         else:
             text, count = "", 0
         line = {
-            "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
             "tool": tool,
             "args": args,
             "ids": _ids(result) if error is None else {},
@@ -216,9 +214,7 @@ def summarize(lines: list[dict], top: int = 5, followup_window_s: int = 900) -> 
         "calls": len(lines),
         "errors": sum(1 for ln in lines if ln.get("error")),
         "per_day": {day: dict(c) for day, c in sorted(per_day.items())},
-        "per_tool": {
-            tool: {"calls": n, "chars": chars_per_tool[tool]} for tool, n in per_tool.most_common()
-        },
+        "per_tool": {tool: {"calls": n, "chars": chars_per_tool[tool]} for tool, n in per_tool.most_common()},
         "searches": len(searches),
         "searches_followed_up": followed,
         "searches_empty": [brief(s) for s in empty],
@@ -250,9 +246,7 @@ def format_summary(s: dict) -> str:
             out.append(f"\n{label}:")
             out += [f"  {r['ts'][:16]}  {r['what']}" for r in rows[-10:]]
     out.append("\nBiggest calls:")
-    out += [
-        f"  {r['chars']:>9,}  {r['tool']}({r['what']})  {r['ts'][:16]}" for r in s["biggest_calls"]
-    ]
+    out += [f"  {r['chars']:>9,}  {r['tool']}({r['what']})  {r['ts'][:16]}" for r in s["biggest_calls"]]
     if s["sessions"]:
         out.append("\nPer session (calls, chars):")
         out += [f"  {k:30} {v['calls']:5}  {v['chars']:>10,}" for k, v in s["sessions"].items()]

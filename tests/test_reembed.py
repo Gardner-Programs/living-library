@@ -152,9 +152,7 @@ def test_reembed_backs_up_before_changing_anything(db_conn, monkeypatch):
     result = reembed.reembed_store(db_conn)
     snapshot = sqlite3.connect(result["backup"])
     try:
-        model = snapshot.execute(
-            "SELECT value FROM store_meta WHERE key = 'embedding_model'"
-        ).fetchone()[0]
+        model = snapshot.execute("SELECT value FROM store_meta WHERE key = 'embedding_model'").fetchone()[0]
         count = snapshot.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
     finally:
         snapshot.close()

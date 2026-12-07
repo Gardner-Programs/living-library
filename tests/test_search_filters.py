@@ -1,6 +1,6 @@
 """Search filters: source prefixes (include/exclude) and a since bound on created_at."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -61,16 +61,14 @@ def test_since_drops_older_conversations(mixed_store, db_conn):
 
 
 def test_filters_combine(mixed_store, db_conn):
-    assert found(db_conn, sources=["gemini", "claude-code"], since="7d") == {
-        mixed_store["claude-code"]
-    }
+    assert found(db_conn, sources=["gemini", "claude-code"], since="7d") == {mixed_store["claude-code"]}
 
 
 def test_parse_since_forms():
     assert parse_since(None) is None and parse_since(" ") is None
     assert parse_since("2026-11-01") == "2026-11-01 00:00:00"
-    week = datetime.strptime(parse_since("1w"), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-    assert abs(datetime.now(timezone.utc) - timedelta(weeks=1) - week) < timedelta(minutes=1)
+    week = datetime.strptime(parse_since("1w"), "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
+    assert abs(datetime.now(UTC) - timedelta(weeks=1) - week) < timedelta(minutes=1)
     with pytest.raises(ValueError, match="since"):
         parse_since("last tuesday")
 

@@ -8,9 +8,7 @@ working memory and fetch exact older details by id when needed.
 from living_library import db
 
 
-def build_context(
-    conn, conv_id: int, recent_turns: int = 6, max_chars: int | None = None
-) -> dict | None:
+def build_context(conn, conv_id: int, recent_turns: int = 6, max_chars: int | None = None) -> dict | None:
     """Build a compact context for a conversation.
 
     Returns a brief with:

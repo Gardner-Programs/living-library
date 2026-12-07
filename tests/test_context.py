@@ -3,9 +3,7 @@ from living_library.context import build_context
 from living_library.ingest import save_conversation
 
 
-def test_context_uses_brief_recent_turns_and_retrievable_older_chunks(
-    db_conn, mock_embed, monkeypatch
-):
+def test_context_uses_brief_recent_turns_and_retrievable_older_chunks(db_conn, mock_embed, monkeypatch):
     monkeypatch.setattr(
         "living_library.ingest.summarize",
         lambda _text: "A deployment decision and formatting advice.",
@@ -33,9 +31,7 @@ def test_context_uses_brief_recent_turns_and_retrievable_older_chunks(
     task_answer = "amber-otter-731"
     assert task_answer in transcript
     full_context_answer = task_answer if task_answer in transcript else None
-    compact_text = (
-        compact["brief"] + "\n" + "\n".join(turn["content"] for turn in compact["recent_turns"])
-    )
+    compact_text = compact["brief"] + "\n" + "\n".join(turn["content"] for turn in compact["recent_turns"])
     compact_context_answer = task_answer if task_answer in compact_text else None
     assert full_context_answer == task_answer
     assert compact_context_answer is None

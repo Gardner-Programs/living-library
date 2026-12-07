@@ -132,17 +132,13 @@ def _schema_version(conn: sqlite3.Connection) -> int | None:
 
 def _has_meta_table(conn: sqlite3.Connection) -> bool:
     return (
-        conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_meta'"
-        ).fetchone()
+        conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_meta'").fetchone()
         is not None
     )
 
 
 def _ensure_meta_table(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"
-    )
+    conn.execute("CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
 
 
 def insert_conversation(
@@ -298,9 +294,7 @@ def get_messages_with_chunks(conn: sqlite3.Connection, conversation_id: int) -> 
     ).fetchall()
 
 
-def write_message_chunks(
-    conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]
-) -> None:
+def write_message_chunks(conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]) -> None:
     """Replace a conversation's sections without committing (caller owns the transaction).
 
     Each chunk dict has ``turn_index``, ``summary`` and ``content``, and
@@ -311,9 +305,7 @@ def write_message_chunks(
     """
     old_ids = [
         row[0]
-        for row in conn.execute(
-            "SELECT id FROM message_chunks WHERE conversation_id = ?", (conversation_id,)
-        )
+        for row in conn.execute("SELECT id FROM message_chunks WHERE conversation_id = ?", (conversation_id,))
     ]
     if old_ids:
         conn.executemany("DELETE FROM chunk_vectors WHERE chunk_id = ?", [(i,) for i in old_ids])
@@ -439,9 +431,7 @@ def conversations_missing_section_vectors(conn: sqlite3.Connection) -> set[int]:
     }
 
 
-def replace_message_chunks(
-    conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]
-) -> None:
+def replace_message_chunks(conn: sqlite3.Connection, conversation_id: int, chunks: list[dict]) -> None:
     """Replace a conversation's sections derived from the canonical transcript."""
     with conn:
         write_message_chunks(conn, conversation_id, chunks)
@@ -472,9 +462,7 @@ def list_for_rechunk(
                 SELECT 1 FROM message_chunks mc
                 WHERE mc.conversation_id = conversations.id AND length(mc.content) > ?)"""
     params = (max_chars,) if missing_only else ()
-    return conn.execute(
-        f"SELECT id, full_log FROM conversations {where} ORDER BY id", params
-    ).fetchall()
+    return conn.execute(f"SELECT id, full_log FROM conversations {where} ORDER BY id", params).fetchall()
 
 
 def update_session_log(conn: sqlite3.Connection, session_id: str, full_log: str) -> int | None:
@@ -747,9 +735,7 @@ def filter_conversation_ids(
         return None
     where, params = [], []
     if sources:
-        where.append(
-            "(" + " OR ".join("coalesce(source, '') LIKE ? ESCAPE '\\'" for _ in sources) + ")"
-        )
+        where.append("(" + " OR ".join("coalesce(source, '') LIKE ? ESCAPE '\\'" for _ in sources) + ")")
         params += [_like_prefix(s) for s in sources]
     for prefix in exclude_sources:
         where.append("coalesce(source, '') NOT LIKE ? ESCAPE '\\'")
@@ -897,9 +883,7 @@ def list_for_retitle(conn: sqlite3.Connection, only_untitled: bool = True) -> li
         Rows of (id, title, summary).
     """
     where = "WHERE title IN ('Untitled', '')" if only_untitled else ""
-    return conn.execute(
-        f"SELECT id, title, summary FROM conversations {where} ORDER BY id"
-    ).fetchall()
+    return conn.execute(f"SELECT id, title, summary FROM conversations {where} ORDER BY id").fetchall()
 
 
 def set_title(conn: sqlite3.Connection, conv_id: int, title: str) -> None:
@@ -941,9 +925,7 @@ def list_for_resummarize(conn: sqlite3.Connection, empty_only: bool = True) -> l
     """Return (id, full_log, summary) rows to regenerate, oldest first."""
     whitespace = "char(9) || char(10) || char(11) || char(12) || char(13) || ' '"
     where = f"WHERE summary IS NULL OR trim(summary, {whitespace}) = ''" if empty_only else ""
-    return conn.execute(
-        f"SELECT id, full_log, summary FROM conversations {where} ORDER BY id"
-    ).fetchall()
+    return conn.execute(f"SELECT id, full_log, summary FROM conversations {where} ORDER BY id").fetchall()
 
 
 def replace_all_vectors(
@@ -1020,9 +1002,7 @@ def replace_all_vectors(
         )
 
 
-def search_vectors(
-    conn: sqlite3.Connection, query_vector: list[float], limit: int = 5
-) -> list[sqlite3.Row]:
+def search_vectors(conn: sqlite3.Connection, query_vector: list[float], limit: int = 5) -> list[sqlite3.Row]:
     """Semantic nearest-neighbor search over stored summary vectors.
 
     Takes a precomputed query vector and returns the closest conversations,

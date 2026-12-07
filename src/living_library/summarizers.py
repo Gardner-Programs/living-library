@@ -170,11 +170,7 @@ def _extractive_units(full_log: str) -> list[str]:
         for unit in re.split(r"(?<=[.?!])\s+", line.strip()):
             unit = unit.strip()
             # Repeated lines (retry loops, "rate limited" spam) count once.
-            if (
-                len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS
-                and _is_whole_sentence(unit)
-                and unit not in seen
-            ):
+            if len(unit) >= MIN_EXTRACTIVE_UNIT_CHARS and _is_whole_sentence(unit) and unit not in seen:
                 seen.add(unit)
                 units.append(unit)
     if not units:
@@ -211,8 +207,7 @@ def _ollama(full_log: str, model: str) -> str:
         The model's summary of the conversation.
     """
     prompt = (
-        f"Summarize this conversation for a future LLM agents use only "
-        f"two to three sentences. \n\n{full_log}"
+        f"Summarize this conversation for a future LLM agents use only two to three sentences. \n\n{full_log}"
     )
     payload = {"model": model, "prompt": prompt, "stream": False}
     data = json.dumps(payload).encode("utf-8")

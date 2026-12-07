@@ -35,8 +35,7 @@ def _print_db_path(cwd, **extra):
 def test_load_dotenv_sets_missing_keys_without_overriding(tmp_path, monkeypatch):
     dotenv = tmp_path / ".env"
     dotenv.write_text(
-        "# comment\n\nLL_TEST_A=plain\nexport LL_TEST_B='quoted value'\nLL_TEST_C=from-file\n"
-        "not a setting\n",
+        "# comment\n\nLL_TEST_A=plain\nexport LL_TEST_B='quoted value'\nLL_TEST_C=from-file\nnot a setting\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("LL_TEST_C", "already-set")
@@ -166,9 +165,7 @@ def test_import_claude_code_folder_saves_main_sessions_idempotently(
     assert second == {"saved": 0, "unchanged": 2, "skipped": 0, "failed": 0}
 
 
-def test_import_claude_code_single_file_and_short_sessions(
-    db_conn, tmp_path, monkeypatch, mock_embed
-):
+def test_import_claude_code_single_file_and_short_sessions(db_conn, tmp_path, monkeypatch, mock_embed):
     monkeypatch.setenv("LIVING_LIBRARY_MIN_SESSION_CHARS", "10000")
     path = tmp_path / "ccc-333.jsonl"
     _session(path, "too short")
@@ -185,9 +182,7 @@ def test_import_claude_code_cli_wiring(tmp_path, monkeypatch, capsys, mock_embed
     _session(tmp_path / "s" / "ddd-444.jsonl", "wired")
     monkeypatch.setattr(sys, "argv", ["living_library", "init"])
     cli.main()
-    monkeypatch.setattr(
-        sys, "argv", ["living_library", "import", "claude-code", str(tmp_path / "s")]
-    )
+    monkeypatch.setattr(sys, "argv", ["living_library", "import", "claude-code", str(tmp_path / "s")])
     cli.main()
     assert "Imported 1 sessions" in capsys.readouterr().out
 
