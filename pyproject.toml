@@ -3,8 +3,24 @@ name = "living-library"
 version = "0.1.0"
 description = "A local, model-agnostic memory store for AI conversations."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 license = { file = "LICENSE" }
+dependencies = [
+    "fastapi>=0.115.14,<1",
+    "mcp>=2.3.0,<3",
+    "numpy>=2.4.6",
+    "pydantic>=2",
+    "sentence-transformers>=5.7.0,<6",
+    "sqlite-vec>=0.1.9,<1",
+    "uvicorn>=0.54.0,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.28", "ruff>=0.17"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 living_library = ["store.html"]
@@ -17,20 +33,4 @@ filterwarnings = [
     # migration we don't control. Silence just this one; all other warnings
     # (including our own deprecations) stay visible.
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-]
-
-[tool.ruff]
-extend = "../../ruff.toml"
-src = ["src", "tests"]
-
-[tool.ruff.lint.flake8-bugbear]
-# FastAPI's dependency/parameter helpers are designed to be called in argument
-# defaults; that is the framework's intended pattern, not the B008 footgun.
-extend-immutable-calls = [
-    "fastapi.Depends",
-    "fastapi.Query",
-    "fastapi.Path",
-    "fastapi.Body",
-    "fastapi.Header",
-    "fastapi.Cookie",
 ]

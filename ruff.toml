@@ -1,0 +1,43 @@
+# Copy of the shared workspace ruff config (CI cannot reach the parent folder), plus the
+# FastAPI settings below. Keep in sync by hand when the shared one changes.
+target-version = "py312"
+line-length = 110
+src = ["src", "tests"]
+extend-exclude = [".venv*", "venv", "node_modules", "build", "dist", "vendor", "scratch", "*.ipynb"]
+
+[lint]
+# E/F: real errors. I: import order. UP: modern syntax. B: likely bugs. BLE: no silent `except Exception`.
+# SIM: simpler code. PLE: pylint errors. S: security subset (see ignore).
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "BLE", "SIM", "PLE", "S"]
+ignore = [
+  "S101",  # assert is fine in this codebase (tests and invariants)
+  "S603",  # subprocess with list args is how we run tools; shell=True is still caught by S602/S604
+  "S606",  # os.exec*/spawn* with list args: same as S603
+  "S607",  # partial executable paths (git, systemctl) are fine on this single machine
+  "S311",  # random is not used for crypto here
+  "S108",  # /tmp paths: reported in review instead (too noisy for scratch files)
+  "SIM105", # contextlib.suppress vs try/except/pass: style only
+  "SIM108", # ternary operator: readability call
+  "UP031", "UP032", # printf/format -> f-string: churn only
+  "E731",  # lambda assignment
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S", "BLE"]
+"**/test_*.py" = ["S", "BLE"]
+"scripts/**" = ["S"]
+
+[format]
+quote-style = "double"
+
+[lint.flake8-bugbear]
+# FastAPI's dependency/parameter helpers are designed to be called in argument
+# defaults; that is the framework's intended pattern, not the B008 footgun.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+]
