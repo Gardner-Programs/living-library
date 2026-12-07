@@ -3,6 +3,9 @@
 #   systemctl --user daemon-reload && systemctl --user enable --now living-library-mcp
 [Unit]
 Description=Living Library MCP server (shared, HTTP on 127.0.0.1:8790)
+OnFailure=notify-failure@%n.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Environment=LIVING_LIBRARY_DB_PATH=%h/.akashic/akashic.db

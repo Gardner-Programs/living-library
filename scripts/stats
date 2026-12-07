@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# How big is the store: conversations, chunks, embeddings, and when was the newest item saved?
+"""Print store counts. Read-only. Use --json for machine output."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _store import count, db_path, open_ro  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    args = parser.parse_args()
+    path = db_path()
+    if not path.exists():
+        print(f"no store at {path.name}", file=sys.stderr)
+        return 1
+    conn = open_ro(path)
+    stats = {
+        "conversations": count(conn, "conversations"),
+        "messages": count(conn, "messages"),
+        "chunks": count(conn, "message_chunks"),
+        # vec0 tables keep a plain rowid shadow table, readable without the sqlite-vec extension.
+        "summary_embeddings": count(conn, "summary_vectors_rowids"),
+        "chunk_embeddings": count(conn, "chunk_vectors_rowids"),
+        "newest_item": conn.execute("SELECT max(created_at) FROM conversations").fetchone()[0],
+        "db_size_mb": round(path.stat().st_size / 1e6, 1),
+    }
+    if args.json:
+        print(json.dumps(stats, indent=2))
+    else:
+        for key, value in stats.items():
+            print(f"{key}: {value}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

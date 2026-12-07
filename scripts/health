@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# Is the Living Library healthy: MCP service up and listening, DB readable, how fresh is the last ingest?
+"""Exit 0 if healthy, 1 otherwise. Last line is a one-line summary. Use --json for details."""
+
+import argparse
+import json
+import socket
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _store import count, db_path, open_ro  # noqa: E402
+
+UNIT = "living-library-mcp.service"
+MCP_HOST, MCP_PORT = "127.0.0.1", 8790  # must match deploy/living-library-mcp.service
+STALE_DAYS = 14  # a store that has saved nothing for this long is flagged (hooks save every session)
+
+
+def service_active() -> bool:
+    result = subprocess.run(
+        ["systemctl", "--user", "is-active", UNIT], capture_output=True, text=True, timeout=10, check=False
+    )
+    return result.stdout.strip() == "active"
+
+
+def port_open() -> bool:
+    try:
+        with socket.create_connection((MCP_HOST, MCP_PORT), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    args = parser.parse_args()
+    problems: list[str] = []
+    info: dict = {"service_active": service_active(), "port_open": port_open()}
+    if not info["service_active"]:
+        problems.append(f"{UNIT} not active")
+    if not info["port_open"]:
+        problems.append(f"nothing listening on {MCP_HOST}:{MCP_PORT}")
+    path = db_path()
+    try:
+        conn = open_ro(path)
+        info["conversations"] = count(conn, "conversations")
+        info["last_ingest"] = conn.execute("SELECT max(created_at) FROM conversations").fetchone()[0]
+        info["db_readable"] = True
+    except Exception as error:  # noqa: BLE001 - any failure to read the store is the finding being reported
+        info["db_readable"] = False
+        problems.append(f"db unreadable: {type(error).__name__}")
+    if info.get("last_ingest"):
+        last = datetime.fromisoformat(info["last_ingest"]).replace(tzinfo=UTC)
+        age = (datetime.now(UTC) - last).days
+        info["last_ingest_age_days"] = age
+        if age > STALE_DAYS:
+            problems.append(f"last ingest {age} days ago")
+    summary = (
+        f"unhealthy: {'; '.join(problems)}"
+        if problems
+        else f"healthy: mcp up, {info['conversations']} conversations, last ingest {info['last_ingest']} UTC"
+    )
+    if args.json:
+        print(json.dumps({"healthy": not problems, "problems": problems, **info}, indent=2))
+    else:
+        for key, value in info.items():
+            print(f"{key}: {value}")
+    print(summary)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

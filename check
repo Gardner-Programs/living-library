@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Lint, lock, tests, secrets for this project. Contract: ~/Code/docs/CONVENTIONS.md "./check".
+set -euo pipefail
+cd "$(dirname "$0")"
+# shellcheck source=/dev/null
+source "$HOME/Code/tools/workspace/lib/check.sh"
+check_py
+step smoke
+py -c "import living_library, akashic_codex, living_library.api, living_library.cli, living_library.mcp_server"
+py -m living_library.cli --help >/dev/null
+scripts/stats --help >/dev/null
+scripts/health --help >/dev/null
+pass
